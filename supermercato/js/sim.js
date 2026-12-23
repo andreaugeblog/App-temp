@@ -1,7 +1,7 @@
 // Simulazione: nessun accesso al DOM, così si può provare anche da Node.
 "use strict";
 
-const SAVE_V = 1;
+const SAVE_V = 2;
 let S = null;   // stato salvato
 let R = null;   // stato volatile (clienti, effetti, percorsi)
 const HOOK = { toast() {}, sound() {}, dayEnd() {}, dirty() {}, thief() {} };
@@ -20,68 +20,104 @@ function wpick(list, w) {
 }
 
 // ---------- geometria ----------
-const lvl = () => LEVELS[S.level];
-const W = () => lvl().w;
-const YB = () => WH + 1 + lvl().h;      // riga del muro d'ingresso
+// S.map: una riga di "0" e "1" per ogni y da YT() in giù; "1" = pavimento del negozio. Le colonne vanno da LX0 a LX1.
+// Il magazzino è largo S.ww e occupa le righe 0..4; la riga 5 è il muro con la porta.
 const YT = () => WH + 1;                // prima riga del negozio
-const fw = o => FURN[o.t].w, fh = o => FURN[o.t].h || 1;
+const WW = () => S.ww;                  // larghezza del magazzino
+const inStore = (x, y, m = S.map) => { const r = m[y - YT()]; return !!r && r[x - LX0] === "1"; };
+function doorRow(m = S.map) { let y = YT(); while (inStore(1, y, m)) y++; return y; }
+let _yb = [null, 0];
+const YB = () => { if (_yb[0] !== S.map) _yb = [S.map, doorRow()]; return _yb[1]; }; // riga dell'ingresso
+const SY = () => S.street;              // riga del marciapiede
+const areaTiles = s => s.map.reduce((a, r) => a + r.split("1").length - 1, 0);
+const levelOf = n => { let i = 0; LEVELS.forEach((l, j) => { if (n >= l.min) i = j; }); return i; };
+const lvl = () => LEVELS[S.level];
+const rent = () => Math.round(90 + Math.max(0, areaTiles(S) - 120) * .8 + Math.max(0, S.ww - 10) * 2);
+const blankMap = h => Array.from({ length: h }, () => "0".repeat(LX1 - LX0));
+function rectMap(m, x0, y0, x1, y1, v) { return m.map((r, i) => { const y = i + YT(); return y < y0 || y > y1 ? r : r.slice(0, x0 - LX0) + v.repeat(x1 - x0 + 1) + r.slice(x1 - LX0 + 1); }); }
+function storeBox() { let x0 = 99, x1 = -99, y1 = 0; S.map.forEach((r, i) => { const a = r.indexOf("1"); if (a >= 0) { x0 = Math.min(x0, a + LX0); x1 = Math.max(x1, r.lastIndexOf("1") + LX0); y1 = i + YT(); } }); return { x0: Math.min(0, x0), x1: Math.max(x1, S.ww - 1), y0: 0, y1 }; }
+function eachCell(f) { S.map.forEach((r, i) => { for (let k = 0; k < r.length; k++) if (r[k] === "1") f(k + LX0, i + YT()); }); }
+
+// Terreni
+const LOTS = () => BANDS.flatMap(b => [{ id: b.k + "b", band: b, part: "b", n: b.b[0], cost: b.b[1], x: b.x, y: 0, w: b.w, h: BACK_H }, { id: b.k + "f", band: b, part: "f", n: b.f[0], cost: b.f[1], x: b.x, y: BACK_H, w: b.w, h: SY() - 1 - BACK_H }]);
+const lotAt = (x, y) => LOTS().find(l => x >= l.x && x < l.x + l.w && y >= l.y && y < l.y + l.h);
+const owned = id => S.lots.includes(id);
+function canBuyLot(l) { if (owned(l.id)) return false; const i = BANDS.indexOf(l.band), nb = [l.band.k + (l.part === "b" ? "f" : "b")]; for (const j of [i - 1, i + 1]) if (BANDS[j]) nb.push(BANDS[j].k + l.part); return nb.some(owned); }
+function buyLot(id) { const l = LOTS().find(k => k.id === id); if (!l || !canBuyLot(l) || S.money < l.cost) return false; pay("land", l.cost); S.lots.push(id); HOOK.dirty(); return true; }
+
+// orientamento: r = 0 davanti verso la strada, 1 verso destra, 2 verso il magazzino, 3 verso sinistra
+const fw = o => FURN[o.t].w, rot = o => o.r || 0;
+const canTurn = t => !isTill({ t }) && t !== "pia";
 function solidCells(o) {
   if (isTill(o)) return [[o.x + 1, o.y], [o.x + 1, o.y + 1]];
-  const c = []; for (let i = 0; i < fw(o); i++) c.push([o.x + i, o.y]); return c;
+  const c = [], v = rot(o) % 2; for (let i = 0; i < fw(o); i++) c.push(v ? [o.x, o.y + i] : [o.x + i, o.y]); return c;
 }
+const FDX = [0, 1, 0, -1], FDY = [1, 0, -1, 0], FACE = [3, 1, 0, 2]; // FACE: dove guarda chi sta davanti
 function frontCells(o) {
   if (isTill(o)) return [[o.x, o.y], [o.x, o.y + 1], [o.x + 2, o.y], [o.x + 2, o.y + 1]];
   if (o.t === "pia") return [];
-  const c = []; for (let i = 0; i < fw(o); i++) c.push([o.x + i, o.y + 1]); return c;
+  const r = rot(o); return solidCells(o).map(([x, y]) => [x + FDX[r], y + FDY[r]]);
 }
+// casella davanti al posto j, contando i posti da sinistra per chi guarda lo scaffale
+function slotSpot(o, j) { const w = fw(o), i = Math.min(w - 1, Math.floor((j + .5) * w / o.slots.length)), f = frontCells(o), r = rot(o); return f[r === 1 || r === 2 ? w - 1 - i : i]; }
+// centro del posto j in coordinate del mondo
+function slotPos(o, j) { const w = fw(o), c = center(o), u = (j + .5) * w / o.slots.length - w / 2, r = rot(o); return r === 0 ? [c[0] + u, c[1]] : r === 1 ? [c[0], c[1] - u] : r === 2 ? [c[0] - u, c[1]] : [c[0], c[1] + u]; }
+function center(o) { if (isTill(o)) return [o.x + 1.5, o.y + 1]; const w = fw(o) / 2; return rot(o) % 2 ? [o.x + .5, o.y + w] : [o.x + w, o.y + .5]; }
+
 function buildGrid(objs) {
-  const w = W(), h = YB() + 2, g = new Uint8Array(w * h);
-  for (let x = 0; x < w; x++) {
-    if (!DOOR_W.includes(x)) g[WH * w + x] = 1;
-    if (!DOOR_E.includes(x)) g[YB() * w + x] = 1;
-  }
-  for (const o of objs) for (const [x, y] of solidCells(o)) if (x >= 0 && x < w && y >= 0 && y < h) g[y * w + x] = 1;
+  const w = LX1 - LX0, h = SY() + 2, g = new Uint8Array(w * h).fill(1), yb = YB(), open = (x, y) => { g[y * w + x - LX0] = 0; };
+  for (let y = 0; y < WH; y++) for (let x = 0; x < S.ww; x++) open(x, y);
+  for (const x of DOOR_W) open(x, WH);
+  eachCell(open);
+  for (const x of DOOR_E) { open(x, yb); open(x, yb + 1); }
+  for (const o of objs) for (const [x, y] of solidCells(o)) if (x >= LX0 && x < LX1 && y >= 0 && y < h) g[y * w + x - LX0] = 1;
   return { g, w, h };
 }
-const freeAt = (G, x, y) => x >= 0 && y >= 0 && x < G.w && y < G.h && !G.g[y * G.w + x];
+const freeAt = (G, x, y) => x >= LX0 && y >= 0 && x < LX1 && y < G.h && !G.g[y * G.w + x - LX0];
 function bfs(G, sx, sy, tx, ty) {
   if (!freeAt(G, tx, ty)) return null;
-  const w = G.w, prev = new Int32Array(w * G.h).fill(-1), s = sy * w + sx, t = ty * w + tx, q = [s];
+  const w = G.w, id = (x, y) => y * w + x - LX0, prev = new Int32Array(w * G.h).fill(-1), s = id(sx, sy), t = id(tx, ty), q = [s];
   prev[s] = s;
   for (let i = 0; i < q.length; i++) {
     const c = q[i]; if (c === t) break;
-    const cx = c % w, cy = (c / w) | 0;
+    const cx = c % w + LX0, cy = (c / w) | 0;
     const dirs = Math.abs(tx - cx) > Math.abs(ty - cy) ? [[1, 0], [-1, 0], [0, 1], [0, -1]] : [[0, 1], [0, -1], [1, 0], [-1, 0]];
-    for (const [dx, dy] of dirs) {
-      const nx = cx + dx, ny = cy + dy;
-      if (freeAt(G, nx, ny) && prev[ny * w + nx] < 0) { prev[ny * w + nx] = c; q.push(ny * w + nx); }
-    }
+    for (const [dx, dy] of dirs) { const nx = cx + dx, ny = cy + dy; if (freeAt(G, nx, ny) && prev[id(nx, ny)] < 0) { prev[id(nx, ny)] = c; q.push(id(nx, ny)); } }
   }
   if (prev[t] < 0) return null;
   const out = []; let c = t;
-  while (c !== s) { out.push([c % w, (c / w) | 0]); c = prev[c]; }
+  while (c !== s) { out.push([c % w + LX0, (c / w) | 0]); c = prev[c]; }
   return out.reverse();
 }
 function nearestFree(x, y) {
-  const G = R.G; x = clamp(Math.round(x), 0, G.w - 1); y = clamp(Math.round(y), 0, G.h - 1);
-  for (let r = 0; r < 12; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
-    if (Math.max(Math.abs(dx), Math.abs(dy)) === r && freeAt(R.G, x + dx, y + dy)) return [x + dx, y + dy];
+  x = clamp(Math.round(x), LX0, LX1 - 1); y = clamp(Math.round(y), 0, YB() - 1);
+  for (let r = 0; r < 50; r++) for (let dy = -r; dy <= r; dy++) for (let dx = -r; dx <= r; dx++)
+    if (Math.max(Math.abs(dx), Math.abs(dy)) === r && y + dy < YB() + 0 + (inStore(x + dx, y + dy) ? 99 : 0) && freeAt(R.G, x + dx, y + dy)) return [x + dx, y + dy];
   return [1, YB() - 1];
 }
+// tutto deve restare raggiungibile dall'ingresso
+function reachError(all, G = buildGrid(all)) {
+  const seen = new Uint8Array(G.w * G.h), id = (x, y) => y * G.w + x - LX0, q = [[DOOR_E[0], YB() - 1]];
+  if (!freeAt(G, DOOR_E[0], YB() - 1) || !freeAt(G, DOOR_E[1], YB() - 1)) return "Blocca una porta";
+  seen[id(...q[0])] = 1;
+  while (q.length) { const [cx, cy] = q.pop(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = cx + dx, ny = cy + dy; if (freeAt(G, nx, ny) && !seen[id(nx, ny)]) { seen[id(nx, ny)] = 1; q.push([nx, ny]); } } }
+  for (const k of all) for (const [cx, cy] of frontCells(k)) if (!seen[id(cx, cy)]) return "Chiuderebbe un passaggio";
+  if (!seen[id(DOOR_W[0], WH - 1)]) return "Chiuderebbe il magazzino";
+  return null;
+}
 // Posizione valida? Restituisce null oppure il motivo.
-function placeError(t, x, y, ignoreId) {
-  const f = FURN[t], o = { id: -1, t, x, y }, objs = S.obj.filter(k => k.id !== ignoreId), w = W();
-  const y0 = f.zone === "m" ? 0 : YT(), y1 = f.zone === "m" ? WH - 1 : YB() - 1;
-  const h = isTill(o) ? 2 : 1;
-  if (x < 0 || x + f.w > w || y < y0 || y + h - 1 > y1) return f.zone === "m" ? "Va messo nel magazzino" : "Va messo nel negozio";
-  const sol = new Set(solidCells(o).map(String)), fr = frontCells(o);
+function placeError(t, x, y, ignoreId, r = 0) {
+  const f = FURN[t], o = { id: -1, t, x, y, r: canTurn(t) ? r : 0 }, objs = S.obj.filter(k => k.id !== ignoreId), m = f.zone === "m";
+  const ok = ([cx, cy]) => m ? cx >= 0 && cx < S.ww && cy >= 0 && cy < WH : cy >= YT() && inStore(cx, cy);
+  const sc = solidCells(o), fr = frontCells(o), sol = new Set(sc.map(String));
+  if (!sc.every(ok)) return m ? "Va messo nel magazzino" : "Va messo dentro il negozio";
   const reserved = [...DOOR_W.flatMap(c => [[c, WH - 1], [c, WH + 1]]), ...DOOR_E.map(c => [c, YB() - 1])];
   if (reserved.some(c => sol.has(String(c)))) return "Blocca una porta";
-  if (f.zone === "m") for (const [cx, cy] of solidCells(o)) {
+  if (m) for (const [cx, cy] of sc) {
     if (cx <= 2 && cy >= 1 && cy <= 3) return "Qui arrivano le consegne";
-    if (cx >= w - 2 && cy <= 3) return "Qui c'è l'area pausa";
+    if (cx >= S.ww - 2 && cy <= 3) return "Qui c'è l'area pausa";
   }
-  if (fr.some(([, cy]) => cy > y1)) return "Lascia libero il lato davanti";
+  if (!fr.every(ok)) return "Lascia libero il lato davanti";
   for (const k of objs) {
     const ks = solidCells(k), kf = frontCells(k);
     if (ks.some(c => sol.has(String(c)))) return "Spazio già occupato";
@@ -90,13 +126,46 @@ function placeError(t, x, y, ignoreId) {
     if (fr.some(c => kss.has(String(c)))) return "Il davanti sarebbe coperto";
     if (isTill(o) && isTill(k) && kf.some(c => fr.some(e => String(e) === String(c)))) return "Troppo vicina a un'altra cassa";
   }
-  // tutto deve restare raggiungibile dall'ingresso
-  const all = [...objs, o], G = buildGrid(all), seen = new Uint8Array(G.w * G.h), q = [[DOOR_E[0], YB() - 1]];
-  seen[q[0][1] * G.w + q[0][0]] = 1;
-  while (q.length) { const [cx, cy] = q.pop(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const nx = cx + dx, ny = cy + dy; if (freeAt(G, nx, ny) && !seen[ny * G.w + nx]) { seen[ny * G.w + nx] = 1; q.push([nx, ny]); } } }
-  for (const k of all) for (const [cx, cy] of frontCells(k)) if (!seen[cy * G.w + cx]) return "Chiuderebbe un passaggio";
-  if (!seen[(WH - 1) * G.w + DOOR_W[0]]) return "Chiuderebbe il magazzino";
-  return null;
+  return reachError([...objs, o]);
+}
+
+// ---------- mura ----------
+// Prova a costruire o demolire il rettangolo dato (angoli compresi) e dice quanto costa o perché non si può.
+function areaPlan(x0, y0, x1, y1, mode) {
+  [x0, x1] = [Math.min(x0, x1), Math.max(x0, x1)]; [y0, y1] = [Math.min(y0, y1), Math.max(y0, y1)];
+  const p = { x0, y0, x1, y1, mode, n: 0, wh: 0, cost: 0, map: S.map, ww: S.ww, err: null }, fail = e => { p.err = e; return p; };
+  if (x0 < LX0 || x1 >= LX1 || y0 < 0 || y1 > SY() - 2) return fail("Qui non si può costruire");
+  const cells = []; for (let y = Math.max(y0, YT()); y <= y1; y++) for (let x = x0; x <= x1; x++) if (inStore(x, y) === (mode === "del")) cells.push([x, y]);
+  p.n = cells.length;
+  if (mode === "del") {
+    p.cost = p.n * DEMO_COST; if (!p.n) return fail(y1 < YT() ? "Il magazzino non si può demolire" : "Seleziona una parte del negozio");
+    const cut = new Set(cells.map(String)), keep = [...DOOR_W.map(c => [c, YT()])]; if (keep.some(c => cut.has(String(c)))) return fail("Serve il passaggio per il magazzino");
+    for (const o of S.obj) if (FURN[o.t].zone === "n" && [...solidCells(o), ...frontCells(o)].some(c => cut.has(String(c)))) return fail("Prima sposta: " + FURN[o.t].n.toLowerCase());
+    p.map = rectMap(S.map, x0, Math.max(y0, YT()), x1, y1, "0");
+  } else {
+    if (y0 < WH && x1 >= S.ww) { if (x0 > S.ww) return fail("Il magazzino si allarga a partire dal suo muro"); p.wh = x1 + 1 - S.ww; p.ww = x1 + 1; }
+    p.cost = p.n * TILE_COST + p.wh * WH * WH_TILE_COST;
+    if (!p.n && !p.wh) return fail("Allarga il rettangolo oltre le mura");
+    const land = cells.slice(); for (let x = S.ww; x < p.ww; x++) land.push([x, 0]);
+    const no = land.map(c => lotAt(...c)).find(l => !l || !owned(l.id)); if (land.some(c => !lotAt(...c))) return fail("Qui non si può costruire"); if (no) return fail("Prima compra: " + no.n.toLowerCase());
+    if (p.n) p.map = rectMap(S.map, x0, Math.max(y0, YT()), x1, y1, "1");
+  }
+  if (p.map !== S.map) {
+    const m = p.map, yb = doorRow(m); if (yb < YT() + 6) return fail("Il negozio diventerebbe troppo piccolo");
+    for (let y = YT(); y < m.length + YT(); y++) for (const x of DOOR_E) if (inStore(x, y, m) !== (y < yb)) return fail(y < yb ? "L'ingresso deve restare largo 2 caselle" : "Davanti all'ingresso serve il passaggio");
+    const seen = new Set(["1,6"]), q = [[1, YT()]]; while (q.length) { const [cx, cy] = q.pop(); for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const k = (cx + dx) + "," + (cy + dy); if (inStore(cx + dx, cy + dy, m) && !seen.has(k)) { seen.add(k); q.push([cx + dx, cy + dy]); } } }
+    if (seen.size !== areaTiles({ map: m })) return fail(mode === "del" ? "Dividerebbe il negozio in due" : "L'area nuova deve toccare il negozio");
+    if (mode === "del") { const old = S.map; S.map = m; const e = reachError(S.obj); S.map = old; if (e) return fail(e); }
+  }
+  if (p.cost > S.money) return fail("Non hai abbastanza soldi: servono " + eur(p.cost));
+  return p;
+}
+function applyArea(p) {
+  if (p.err) return false; const yb = YB(); pay("build", p.cost); S.map = p.map; S.ww = p.ww; S.level = levelOf(areaTiles(S));
+  if (YB() !== yb) R.cust = R.cust.filter(c => c.y < Math.min(yb, YB()) - 1 && c.st !== "out" && c.st !== "in" && c.st !== "flee");
+  for (const id in R.till) R.till[id].q = R.till[id].q.filter(c => R.cust.includes(c));
+  for (const a of S.staff) if (a.y > YB() - 1) { a.y = YB() - 1; a.x = DOOR_E[0]; }
+  relayout(); return true;
 }
 
 // ---------- merce ----------
@@ -141,24 +210,24 @@ function suggested(pid) {
 const CATS = {
   sales: ["Vendite", 1], goal: ["Premi obiettivi", 1], loanIn: ["Prestito ricevuto", 1], sell: ["Arredi venduti", 1],
   goods: ["Acquisto merce", -1], wages: ["Stipendi", -1], rent: ["Affitto", -1], energy: ["Energia", -1], ads: ["Pubblicità", -1],
-  build: ["Arredi e lavori", -1], staff: ["Selezione e formazione", -1], fire: ["Licenziamenti e vertenze", -1], loanOut: ["Rate del prestito", -1], err: ["Errori di cassa", -1]
+  land: ["Terreni", -1], build: ["Arredi e lavori", -1], staff: ["Selezione e formazione", -1], fire: ["Licenziamenti e vertenze", -1], loanOut: ["Rate del prestito", -1], err: ["Errori di cassa", -1]
 };
 const newDay = () => ({ sales: 0, cust: 0, served: 0, lost: 0, theft: 0, waste: 0, cogs: 0 });
 function pay(cat, amt) { const s = CATS[cat][1]; S.money = r2(S.money + s * amt); S.today[cat] = r2((S.today[cat] || 0) + amt); }
 const energyCost = () => 12 + S.obj.reduce((a, o) => a + FURN[o.t].en, 0);
 const wagesTotal = () => S.staff.reduce((a, s) => a + s.wage, 0);
-const fixedCosts = () => lvl().rent + energyCost() + wagesTotal() + (S.loan ? S.loan.rate : 0);
+const fixedCosts = () => rent() + energyCost() + wagesTotal() + (S.loan ? S.loan.rate : 0);
 
 // ---------- nuova partita ----------
-function mkObj(t, x, y, ps) {
-  const o = { id: S.nid++, t, x, y };
+function mkObj(t, x, y, ps, r = 0) {
+  const o = { id: S.nid++, t, x, y, r: canTurn(t) ? r : 0 };
   if (FURN[t].slots) o.slots = Array.from({ length: FURN[t].slots }, (_, i) => ({ p: ps && ps[i] || null, b: [] }));
   if (isTill(o)) o.on = true;
   return o;
 }
 function newGame(opt = {}) {
   S = {
-    v: SAVE_V, name: opt.name || "Il mio Super", money: opt.budget || 100000, start: opt.budget || 100000, day: 1, min: DAY_START, rep: 50, level: 0, open: false, autoOpen: true, nid: 1,
+    v: SAVE_V, name: opt.name || "Il mio Super", money: opt.budget || 100000, start: opt.budget || 100000, day: 1, min: DAY_START, rep: 50, level: 0, open: false, autoOpen: true, nid: 1, map: rectMap(blankMap(20), 0, WH + 1, 9, WH + 12, "1"), ww: 10, lots: ["cb"], street: 27,
     style: Object.assign({ wall: "#f6c445", wall2: "#fff6dc", pat: "fascia", floor: "#f7ecd6", floor2: "#eedcb9", fpat: "scacchi", sign: "#d7263d" }, opt.style),
     uni: { all: Object.assign({ shirt: "#d7263d", apron: "#1f3a5f", pants: "#2b3340", hat: "cap", hatc: "#d7263d" }, opt.uni), roles: {} },
     obj: [], wh: {}, dock: {}, orders: [], prices: {}, offers: {}, staff: [], cands: [],
@@ -204,8 +273,8 @@ function initRun() {
   S.staff.forEach((a, i) => { prepAgent(a, i); });
 }
 function prepAgent(a, i = 0) {
-  const inStore = a.role === "cassiere" || a.boss;
-  a.x = inStore ? 3 + (i % 5) : 3 + (i % 4); a.y = inStore ? YT() + 2 : WH - 1;
+  const store = a.role === "cassiere" || a.boss;
+  a.x = store ? 3 + (i % 5) : 3 + (i % 4); a.y = store ? YT() + 2 : WH - 1;
   [a.x, a.y] = nearestFree(a.x, a.y);
   a.path = []; a.dir = 0; a.ph = 0; a.task = null; a.queue = []; a.carry = null; a.say = null; a.mv = false; a.cd = 0;
 }
@@ -242,20 +311,21 @@ function queueSpots(o) {
 
 // ---------- movimento ----------
 function setPath(a, tx, ty) {
-  const sx = clamp(Math.round(a.x), 0, W() - 1), sy = clamp(Math.round(a.y), 0, YB() + 1);
+  const sx = clamp(Math.round(a.x), LX0, LX1 - 1), sy = clamp(Math.round(a.y), 0, YB() + 1);
   let s = [sx, sy]; if (!freeAt(R.G, sx, sy)) s = nearestFree(a.x, a.y);
   const p = bfs(R.G, s[0], s[1], tx, ty);
   a.path = p || []; if (p && !p.length) a.path = [[tx, ty]];
   return !!p;
 }
 function advance(a, d) {
-  a.mv = false;
+  a.mv = false; const d0 = d;
   while (a.path.length && d > 0) {
     const [tx, ty] = a.path[0], dx = tx - a.x, dy = ty - a.y, l = Math.hypot(dx, dy);
     if (Math.abs(dx) > Math.abs(dy) + .01) a.dir = dx > 0 ? 2 : 1; else if (l > .01) a.dir = dy > 0 ? 0 : 3;
     if (l <= d) { a.x = tx; a.y = ty; a.path.shift(); d -= l; } else { a.x += dx / l * d; a.y += dy / l * d; d = 0; }
-    a.mv = true; a.ph += .02;
+    a.mv = true;
   }
+  a.ph += (d0 - d) * .6;
   return !a.path.length;
 }
 const at = (a, x, y) => Math.abs(a.x - x) < .05 && Math.abs(a.y - y) < .05;
@@ -284,7 +354,7 @@ function spawnCust() {
   if (thief) R.thiefT = R.t;
   const side = Math.random() < .5, f = Math.random() < .5, have = carried(S);
   const c = {
-    id: ++R.cid || (R.cid = 1), x: side ? -2.5 : W() + 1.5, y: YB() + 1.4, dir: side ? 2 : 1, ph: rnd(6), path: [], st: "in", thief, list: [], cart: [], sat: 68, pat: rnd(38, 62), t: 0,
+    id: ++R.cid || (R.cid = 1), x: side ? -8 : 13, y: SY() + .2, dir: side ? 2 : 1, ph: rnd(6), path: [], st: "in", thief, list: [], cart: [], sat: 68, pat: rnd(38, 62), t: 0,
     sp: rnd(1.9, 2.5), ox: rnd(-.2, .2), oy: rnd(-.12, .12),
     look: { skin: pick(SKINS), hair: pick(HAIRS), hs: f ? pick([1, 2, 3, 5]) : pick([0, 0, 4, 6]), shirt: thief ? "#2e3238" : pick(CLOTH), pants: pick(["#2f3f5c", "#4a4a52", "#6b5a48", "#38506e", "#7a2f3a"]), hood: thief }
   };
@@ -294,7 +364,8 @@ function spawnCust() {
     if (Math.random() < .14) { L.hair = "#d9d6d0"; L.gl = 1; c.sp *= .8; }
     if (Math.random() < .17) c.kid = { x: c.x - (side ? .7 : -.7), y: c.y, dir: c.dir, ph: 0, mv: false, look: { skin: L.skin, hair: L.hair === "#d9d6d0" ? pick(HAIRS) : L.hair, hs: pick([0, 1, 2, 5]), shirt: pick(CLOTH), pants: "#3f5f8a" } };
   }
-  c.path = [[c.x, YB() + 1.4], [pick(DOOR_E), YB() + 1]];
+  const spots = parkSpots(); if (!thief && spots.length && Math.random() < .5) { [c.x, c.y] = pick(spots); c.home = [c.x, c.y]; }
+  const dx = pick(DOOR_E); c.path = [[dx, c.y], [dx, YB() + 1]]; if (c.kid) { c.kid.x = c.x - .6; c.kid.y = c.y; }
   const n = thief ? rint(2, 4) : rint(2, 5) + (Math.random() < .35 ? rint(2, 5) : 0) + (Math.random() < S.level * .08 ? 3 : 0);
   const pool = have.slice();
   while (c.list.length < n) {
@@ -315,7 +386,12 @@ function demand(pid) {
   if (S.obj.some(o => o.t === "iso" && o.slots.some(k => k.p === pid))) w *= 1.6;
   return w;
 }
-function leave(c, fast) { c.st = "out"; c.fast = fast; setPath(c, DOOR_E[c.id % 2], YB() + 1); c.path.push([Math.random() < .5 ? -3 : W() + 2, YB() + 1.4]); }
+const PARK = [[4.500, 23.600], [6.500, 23.600], [8.500, 23.600], [11.500, 23.600], [13.500, 23.600], [15.500, 23.600]]; // accanto alle auto parcheggiate
+const parkSpots = () => PARK.filter(([x]) => { for (let y = BACK_H; y < SY() - 1; y++) for (const k of [-1, 0, 1]) if (inStore(Math.round(x) + k, y)) return false; return YB() < 23; });
+function exitPath(c) { // dalla porta al marciapiede, o alla propria auto
+  const x = DOOR_E[c.id % 2], y = c.home ? c.home[1] : SY() + .2; if (c.y < YB()) setPath(c, x, YB() + 1); else c.path = []; c.path.push([x, y], c.home ? c.home : [Math.random() < .5 ? -8 : 13, y]);
+}
+function leave(c, fast) { c.st = "out"; c.fast = fast; exitPath(c); }
 function bye(c) { // fine visita: l'umore del cliente sposta la reputazione
   const s = clamp(c.sat, 0, 100);
   S.rep = clamp(S.rep + (s - S.rep) * .0075, 1, 100);
@@ -336,10 +412,10 @@ function updCust(c, dt) {
         if (!all.length) { c.list.shift(); return; }
         const o = all.filter(o => o.slots.some(k => k.p === p && bq(k.b) > 0))[0] || all[0];
         const i = o.slots.findIndex(k => k.p === p && bq(k.b) > 0), j = i < 0 ? o.slots.findIndex(k => k.p === p) : i;
-        c.go = { o: o.id, s: j, x: slotTile(o, j), y: o.y + 1 }; c.t = 0;
+        const sp_ = slotSpot(o, j); c.go = { o: o.id, s: j, x: sp_[0], y: sp_[1], f: FACE[rot(o)] }; c.t = 0;
       }
       const g = c.go;
-      if (!c.t) { if (goTo(c, g.x, g.y, sp)) { c.t = rnd(.7, 1.3) * (c.thief ? 1.5 : 1); c.dir = 3; } else if (c.stuck) { c.stuck = false; c.list.shift(); c.go = null; } }
+      if (!c.t) { if (goTo(c, g.x, g.y, sp)) { c.t = rnd(.7, 1.3) * (c.thief ? 1.5 : 1); c.dir = g.f; } else if (c.stuck) { c.stuck = false; c.list.shift(); c.go = null; } }
       else if ((c.t -= dt) <= 0) { c.t = 0; c.go = null; c.list.shift(); grab(c, g); }
       break;
     }
@@ -363,7 +439,6 @@ function updCust(c, dt) {
     case "out": if (advance(c, sp * (c.fast ? 1.5 : 1.1))) c.gone = 1; break;
   }
 }
-const slotTile = (o, j) => o.x + Math.min(fw(o) - 1, Math.floor((j + .5) * fw(o) / o.slots.length));
 const cartVal = c => r2(c.cart.reduce((a, [p, b]) => a + bq(b) * PR[p].cost, 0));
 function say(a, k, p, t = 1.4) { a.say = { k, p, t }; }
 function grab(c, g) {
@@ -376,7 +451,7 @@ function grab(c, g) {
   let q = 1 + (Math.random() < .75 ? 1 : 0) + (Math.random() < .55 ? 1 : 0) + (Math.random() < .3 ? 1 : 0) + (PR[p].price < 2.2 && Math.random() < .5 ? rint(1, 3) : 0) + (off ? rint(0, 1 + Math.round(off / 20)) : 0);
   q = Math.min(q, n); c.cart.push([p, btake(k.b, q)]); c.sat += off ? 4 : 2; if (r < .92) c.sat += 1.5; if (r > 1.12) c.sat -= 3;
   o.v = (o.v || 0) + 1; R.heat[o.id] = (R.heat[o.id] || 0) + q;
-  fx("take", o.x + (g.s + .5) * fw(o) / o.slots.length - .5, o.y, { p, q, tx: c.x + c.ox, ty: c.y - .5, o: o.id, s: g.s });
+  const sp_ = slotPos(o, g.s); fx("take", sp_[0], sp_[1], { h: 1.1, p, q, c: c.id });
   if (Math.random() < .035) addDirt(c.x, c.y);
   const near = S.dirt.filter(d => Math.hypot(d.x - c.x, d.y - c.y) < 2).length; c.sat -= near * 1.2;
 }
@@ -401,9 +476,9 @@ function updTill(o, dt) {
   sum = r2(sum); pay("sales", sum); S.today.cogs = r2((S.today.cogs || 0) + cost); S.today.served++; S.stats.served++;
   if (a) {
     c.sat += (a.st.cor - 4.5) * 2.2; gain(a, "vel", "cor", "pre");
-    if (Math.random() < (10 - a.st.pre) * .0045) { const e = r2(sum * rnd(.1, .35)); pay("err", e); a.err++; fx("txt", o.x, o.y - .6, { s: "Errore −" + eur(e), c: "#d7263d", l: 2 }); }
+    if (Math.random() < (10 - a.st.pre) * .0045) { const e = r2(sum * rnd(.1, .35)); pay("err", e); a.err++; fx("txt", o.x + .5, o.y + 1.5, { h: 1.9, s: "Errore −" + eur(e), c: "#d7263d", l: 2 }); }
   } else c.sat -= 1;
-  fx("txt", o.x + 1, o.y - .4, { s: "+" + eur(sum), c: "#157a3a", l: 1.7 }); HOOK.sound("cash");
+  fx("txt", o.x + 1.5, o.y + 1, { h: 1.7, s: "+" + eur(sum), c: "#157a3a", l: 1.7 }); HOOK.sound("cash");
   T_.q.shift(); T_.t = 0; T_.n = 0; c.paid = 1; if (c.sat >= 78) say(c, "happy", null, 1.8); bye(c); leave(c);
 }
 
@@ -417,7 +492,7 @@ function spot(c) { // qualcuno se ne accorge?
 function flee(c) {
   if (c.st === "flee") return; c.st = "flee"; c.go = null;
   if (!c.cart.length) { c.st = "shop"; c.thief = false; return leave(c); }
-  setPath(c, DOOR_E[c.id % 2], YB() + 1); c.path.push([Math.random() < .5 ? -3 : W() + 2, YB() + 1.4]);
+  exitPath(c);
   HOOK.sound("alarm"); HOOK.thief(c);
 }
 function stopThief(cid) { // comando del giocatore: parte chi è più vicino
@@ -510,18 +585,18 @@ const DO = {
       if (!av || room <= 0) { if (t.m && !av) say(a, "no", p, 2.5); return true; }
       const s = src === "dock" ? [2, 3] : rackSpot(p);
       if (goTo(a, s[0], s[1], walk(a) * dt)) {
-        a.dir = 3; if (!t.w) { t.w = 1; t.t = .8; }
+        a.dir = s[2] ?? 1; if (!t.w) { t.w = 1; t.t = .8; }
         if (tick(t, dt * (.6 + a.st.vel * .08))) { t.w = 0; a.carry = { p, b: btake(S[src][p], Math.min(room, carryCap(a), av)) }; if (!bq(S[src][p])) delete S[src][p]; }
       }
       return a.stuck ? (a.stuck = false, true) : false;
     }
-    if (goTo(a, slotTile(o, t.s), o.y + 1, walk(a) * .93 * dt)) {
-      a.dir = 3; if (!t.w) { t.w = 1; t.t = .7 + bq(a.carry.b) * .05; }
+    const fr = slotSpot(o, t.s); if (goTo(a, fr[0], fr[1], walk(a) * .93 * dt)) {
+      a.dir = FACE[rot(o)]; if (!t.w) { t.w = 1; t.t = .7 + bq(a.carry.b) * .05; }
       if (tick(t, dt * (.55 + a.st.vel * .09) * eff(a))) {
         t.w = 0;
-        if (Math.random() < (10 - a.st.pre) * .006) { const l = bq(btake(a.carry.b, rint(1, 3))); S.today.waste = r2(S.today.waste + l * PR[p].cost); a.err++; addDirt(a.x, a.y); fx("txt", a.x - .5, a.y - 1, { s: "Ops! −" + l, c: "#d7263d", l: 1.8 }); }
+        if (Math.random() < (10 - a.st.pre) * .006) { const l = bq(btake(a.carry.b, rint(1, 3))); S.today.waste = r2(S.today.waste + l * PR[p].cost); a.err++; addDirt(a.x, a.y); fx("txt", a.x + .5, a.y + .5, { h: 1.8, s: "Ops! −" + l, c: "#d7263d", l: 1.8 }); }
         const put = btake(a.carry.b, PR[p].cap - bq(k.b)), n = bq(put); badd(k.b, put); o.v = (o.v || 0) + 1; dropCarry(a);
-        fx("txt", o.x + (t.s + .5) * fw(o) / o.slots.length - .5, o.y - .7, { s: "+" + n, c: "#1f5fae", l: 1.2 }); gain(a, "vel", "pre", "res"); return true;
+        const sp_ = slotPos(o, t.s); fx("txt", sp_[0], sp_[1], { h: 1.8, s: "+" + n, c: "#1f5fae", l: 1.2 }); gain(a, "vel", "pre", "res"); return true;
       }
     }
     return a.stuck ? (a.stuck = false, dropCarry(a), true) : false;
@@ -533,7 +608,7 @@ const DO = {
       return false;
     }
     const s = rackSpot(t.p);
-    if (goTo(a, s[0], s[1], walk(a) * .93 * dt)) { a.dir = 3; if (!t.w) { t.w = 1; t.t = .8; } if (tick(t, dt * (.6 + a.st.vel * .08))) { t.w = 0; dropCarry(a); gain(a, "vel", "res"); if (!t.m) return true; const w = wantUnload(); if (!w) return true; t.p = w.p; } }
+    if (goTo(a, s[0], s[1], walk(a) * .93 * dt)) { a.dir = s[2]; if (!t.w) { t.w = 1; t.t = .8; } if (tick(t, dt * (.6 + a.st.vel * .08))) { t.w = 0; dropCarry(a); gain(a, "vel", "res"); if (!t.m) return true; const w = wantUnload(); if (!w) return true; t.p = w.p; } }
     return false;
   },
   cash(a, t, dt) {
@@ -557,7 +632,7 @@ const DO = {
     return a.stuck ? (a.stuck = false, true) : false;
   },
   patrol(a, t, dt) {
-    if (!t.g) { let g; for (let i = 0; i < 20 && !g; i++) { const x = rint(0, W() - 1), y = rint(YT(), YB() - 1); if (freeAt(R.G, x, y)) g = [x, y]; } t.g = g || [1, YB() - 1]; t.t = rnd(.5, 1.6); }
+    if (!t.g) { let g; for (let i = 0; i < 20 && !g; i++) { const b = storeBox(), x = rint(b.x0, b.x1), y = rint(YT(), b.y1); if (inStore(x, y) && freeAt(R.G, x, y)) g = [x, y]; } t.g = g || [1, YB() - 1]; t.t = rnd(.5, 1.6); }
     if (goTo(a, t.g[0], t.g[1], walk(a) * .55 * dt) && tick(t, dt)) t.g = null;
     if (a.stuck) { a.stuck = false; t.g = null; }
     return a.en < 14;
@@ -566,24 +641,29 @@ const DO = {
     const c = R.cust.find(k => k.id === t.c); if (!c || c.st !== "flee") return true;
     if (dist(a, c) < .95) {
       const v = cartVal(c); for (const [p, b] of c.cart) toWh(p, b); c.cart = []; c.st = "held"; c.t = 1.6; c.path = []; c.mv = false; S.stats.caught++; S.rep = Math.min(100, S.rep + .6); gain(a, "vig", "vel"); a.st.vig = Math.min(10, a.st.vig + .05);
-      say(a, "ok", null, 2.5); fx("txt", c.x - .5, c.y - 1.2, { s: "Fermato!", c: "#157a3a", l: 2 }); HOOK.sound("goal"); HOOK.toast(`${a.boss ? "Hai" : a.name.split(" ")[0] + " ha"} fermato il ladro: merce per ${eur(v)} recuperata`, "good"); return true;
+      say(a, "ok", null, 2.5); fx("txt", c.x + .5, c.y + .5, { h: 1.9, s: "Fermato!", c: "#157a3a", l: 2 }); HOOK.sound("goal"); HOOK.toast(`${a.boss ? "Hai" : a.name.split(" ")[0] + " ha"} fermato il ladro: merce per ${eur(v)} recuperata`, "good"); return true;
     }
     const sp = (3.0 + a.st.vel * .1) * dt * (t.run ? 1.15 : 1);
-    if (c.y > YB() - .5 && a.y > YB() - 1.2) { const l = dist(a, c); a.x += (c.x - a.x) / l * sp; a.y += (c.y - a.y) / l * sp; a.mv = true; a.ph += .03; a.dir = c.x > a.x ? 2 : 1; if (a.x < -1.8 || a.x > W() + .8) { a.path = []; return true; } }
-    else { t.r = (t.r || 0) - dt; if (t.r <= 0) { t.r = .35; setPath(a, clamp(Math.round(c.x), 0, W() - 1), Math.min(YB() + 1, Math.round(c.y))); } advance(a, sp); }
+    if (c.y > YB() - .5 && a.y > YB() - 1.2) { const l = dist(a, c); a.x += (c.x - a.x) / l * sp; a.y += (c.y - a.y) / l * sp; a.mv = true; a.ph += sp * .6; a.dir = Math.abs(c.x - a.x) > Math.abs(c.y - a.y) ? (c.x > a.x ? 2 : 1) : c.y > a.y ? 0 : 3; if (a.x < -5 || a.x > 10) { a.path = []; return true; } }
+    else { t.r = (t.r || 0) - dt; if (t.r <= 0) { t.r = .35; const n = c.y > YB() - .5 ? [DOOR_E[0], YB() + 1] : nearestFree(c.x, c.y); setPath(a, n[0], n[1]); } advance(a, sp); }
     return false;
   },
   rest(a, t, dt) {
-    const i = S.staff.indexOf(a) % 4, s = [W() - 2 + (i % 2), 2 + (i >> 1)];
+    const i = S.staff.indexOf(a) % 4, s = [WW() - 2 + (i % 2), 2 + (i >> 1)];
     if (goTo(a, s[0], s[1], walk(a) * dt)) { a.dir = 0; t.on = 1; a.en = Math.min(100, a.en + dt * 4.2); a.mor = Math.min(100, a.mor + dt * .05); }
     return a.stuck ? (a.stuck = false, true) : a.en >= 92;
   },
   goto(a, t, dt) { if (goTo(a, t.x, t.y, walk(a) * dt)) { if (!t.w) { t.w = 1; t.t = 2.5; } return tick(t, dt); } return a.stuck ? (a.stuck = false, true) : false; }
 };
-function rackSpot(pid) { const o = S.obj.filter(k => k.t === (isCold(pid) ? "cel" : "rac")); if (!o.length) return [4, WH - 1]; const k = o[pid.charCodeAt(0) % o.length]; return [k.x + (pid.length % 2), k.y + 1]; }
+function rackSpot(pid) { const o = S.obj.filter(k => k.t === (isCold(pid) ? "cel" : "rac")); if (!o.length) return [4, WH - 1, 3]; const k = o[pid.charCodeAt(0) % o.length]; return [...frontCells(k)[pid.length % 2], FACE[rot(k)]]; }
 function updStaff(a, dt) {
   if (a.say && (a.say.t -= dt) <= 0) a.say = null;
   a.mv = false;
+  if (a.y > YB() - .5 && !(a.task && a.task.k === "chase")) { // è fuori: prima rientra
+    if (!a.back) { a.back = 1; a.path = [[clamp(Math.round(a.x), DOOR_E[0], DOOR_E[1]), a.y], [DOOR_E[0], YB() - 1]]; }
+    advance(a, walk(a) * dt); if (a.path.length) return;
+  }
+  a.back = 0;
   if (!a.task) {
     if (a.queue.length) a.task = a.queue.shift();
     else if (a.auto && (a.cd -= dt) <= 0) { a.task = autoTask(a); a.cd = .5; if (a.task) a.path = []; }
@@ -595,7 +675,6 @@ function updStaff(a, dt) {
     if (a.en < 15) a.mor = Math.max(5, a.mor - dt * .06);
   } else {
     a.en = Math.min(100, a.en + dt * .4);
-    if (a.y >= YB() || a.x < 0 || a.x > W() - 1) { const s = nearestFree(clamp(a.x, 0, W() - 1), YB() - 1); goTo(a, s[0], s[1], walk(a) * dt); if (a.x < 0 || a.x > W() - 1 || a.y > YB() + 1) { a.x = clamp(a.x, 0, W() - 1); a.y = Math.min(a.y, YB() + 1); } }
   }
 }
 
@@ -649,24 +728,17 @@ const trainCost = a => 180 + Math.round(Object.values(a.st).reduce((x, y) => x +
 function train(a, k) { const c = trainCost(a); if (c > S.money || a.trainDay === S.day) return false; pay("staff", c); a.st[k] = Math.min(10, r2(a.st[k] + rnd(.6, 1.1))); a.trainDay = S.day; a.mor = Math.min(100, a.mor + 4); return true; }
 
 // ---------- negozio ----------
-function expand() {
-  const n = LEVELS[S.level + 1]; if (!n || n.cost > S.money) return false;
-  const dh = n.h - lvl().h; pay("build", n.cost); S.level++;
-  // casse e piante vicine all'uscita scendono con lei; se il posto è occupato, si cerca il più vicino libero
-  const low = S.obj.filter(o => isTill(o) || (o.t === "pia" && o.y >= YB() - dh - 3)).sort((a, b) => isTill(b) - isTill(a)); S.obj = S.obj.filter(o => !low.includes(o));
-  for (const o of low) { const p = nearSpot(o.t, o.x, o.y + dh); if (p) { [o.x, o.y] = p; S.obj.push(o); } else if (o.t === "pia") S.money = r2(S.money + FURN.pia.cost); else S.obj.push(o); }
-  R.cust = R.cust.filter(c => { if (c.y > YB() - dh - 1) return false; return true; }); R.till = {}; for (const c of R.cust) { if (c.st === "queue") c.st = "shop"; if (c.st === "flee") c.gone = 1; }
-  relayout(); for (const c of R.cust) if (c.st === "out" || c.st === "in") c.gone = 1; for (const a of S.staff) { a.task = null; a.path = []; }
-  return true;
-}
-function nearSpot(t, x0, y0) { // il posto valido più vicino a quello voluto
-  const c = []; for (let y = 0; y < YB(); y++) for (let x = 0; x < W(); x++) c.push([Math.abs(x - x0) + Math.abs(y - y0), x, y]);
-  for (const [, x, y] of c.sort((a, b) => a[0] - b[0])) if (!placeError(t, x, y)) return [x, y]; return null;
+function nearSpot(t, x0, y0, r = 0) { // il posto valido più vicino a quello voluto
+  const c = [], put = (x, y) => c.push([Math.abs(x - x0) + Math.abs(y - y0), x, y]);
+  if (FURN[t].zone === "m") for (let y = 0; y < WH; y++) for (let x = 0; x < S.ww; x++) put(x, y); else eachCell((x, y) => { put(x, y); if (isTill({ t })) put(x - 1, y); });
+  for (const [, x, y] of c.sort((a, b) => a[0] - b[0])) if (!placeError(t, x, y, undefined, r)) return [x, y]; return null;
 }
 function sellObj(o) { if (o.slots) for (const k of o.slots) if (k.p) toWh(k.p, k.b); S.obj = S.obj.filter(k => k !== o); pay("sell", Math.round(FURN[o.t].cost * .5)); relayout(); }
 function assign(o, i, pid) { const k = o.slots[i]; if (k.p && bq(k.b)) toWh(k.p, k.b); k.p = pid; k.b = []; o.v = (o.v || 0) + 1; }
 // Corsie: ogni fila di scaffali ha il suo numero
-function aisles() { const ys = [...new Set(S.obj.filter(o => o.slots && o.t !== "iso").map(o => o.y))].sort((a, b) => a - b); const m = {}; ys.forEach((y, i) => m[y] = i + 1); return m; }
+const aisleKey = o => rot(o) % 2 ? "x" + o.x : "y" + o.y;
+function aisles() { const l = S.obj.filter(o => o.slots && o.t !== "iso"), m = {}; let n = 0; for (const o of l.sort((a, b) => rot(a) % 2 - rot(b) % 2 || (rot(a) % 2 ? a.x - b.x : a.y - b.y))) { const k = aisleKey(o); if (!m[k]) m[k] = ++n; } return m; }
+const aisleOf = o => aisles()[aisleKey(o)];
 
 // ---------- tempo ----------
 function setOpen(v) { S.open = v; HOOK.sound("ok"); }
@@ -699,7 +771,7 @@ function endDay() {
   R.cust = []; R.till = {}; R.fx = []; for (const a of S.staff) { dropCarry(a); a.task = null; a.queue = []; a.path = []; }
   if (R.truck && !R.truck.done) { S.orders.push(...R.truck.o); } R.truck = null;
   const T0 = S.today, notes = [];
-  pay("wages", wagesTotal()); pay("rent", lvl().rent); pay("energy", energyCost());
+  pay("wages", wagesTotal()); pay("rent", rent()); pay("energy", energyCost());
   if (S.loan) { pay("loanOut", S.loan.rate); S.loan.left = r2(S.loan.left - S.loan.rate); if (S.loan.left <= 0) { S.loan = null; notes.push("Hai finito di pagare il prestito."); } }
   // merce fresca rimasta fuori dal frigo e scadenze
   let w = 0, wn = 0;
@@ -754,7 +826,7 @@ const eur = v => { const a = Math.abs(v), s = a >= 1000 ? Math.round(a).toLocale
 function serialize() {
   const c = JSON.parse(JSON.stringify(S, (k, v) => (k === "v" && typeof v === "number" && v !== SAVE_V) ? undefined : v));
   c.v = SAVE_V; c.savedAt = Date.now();
-  for (const a of c.staff) { if (a.carry) { if (!c.wh[a.carry.p]) c.wh[a.carry.p] = []; badd(c.wh[a.carry.p], a.carry.b); } for (const k of ["task", "queue", "path", "carry", "say", "mv", "ph", "cd", "stuck"]) delete a[k]; }
+  for (const a of c.staff) { if (a.carry) { if (!c.wh[a.carry.p]) c.wh[a.carry.p] = []; badd(c.wh[a.carry.p], a.carry.b); } for (const k of ["task", "queue", "path", "carry", "say", "mv", "ph", "cd", "stuck", "back"]) delete a[k]; }
   for (const o of c.obj) delete o.v;
   for (const k of R.cust) if (!k.paid && k.st !== "held") for (const [p, b] of k.cart) { if (!c.wh[p]) c.wh[p] = []; badd(c.wh[p], JSON.parse(JSON.stringify(b))); }
   if (R.truck && !R.truck.done) c.orders.push(...R.truck.o);
@@ -762,13 +834,19 @@ function serialize() {
 }
 // Le versioni nuove devono sempre aprire i salvataggi vecchi: qui si aggiungono i campi mancanti.
 function migrate(o) {
+  if (!o.map) { // versione 1: il negozio era un rettangolo che dipendeva dal livello, con l'altezza 12 o 13 al primo
+    const l = LEVELS[o.level || 0], low = Math.max(...o.obj.map(k => k.y + (k.t === "cas" || k.t === "aut" ? 1 : 0))), h = o.level ? l.h : 12, yb = Math.max(WH + 1 + h, low + 2);
+    o.street = Math.max(27, yb + 3); o.ww = l.w; o.map = rectMap(blankMap(o.street - 1 - WH - 1 + 1), 0, WH + 1, l.w - 1, yb - 1, "1");
+    o.lots = BANDS.filter(b => b.x < l.w && b.x >= 0).flatMap(b => yb > BACK_H ? [b.k + "b", b.k + "f"] : [b.k + "b"]);
+  }
   const cur = S, run = R; newGame({}); const def = S; S = cur; R = run;
   for (const k in def) if (o[k] === undefined && !["obj", "staff"].includes(k)) o[k] = def[k];
   for (const k of ["style", "auto", "stats"]) o[k] = Object.assign({}, def[k], o[k]);
   o.uni = Object.assign({ roles: {} }, o.uni); o.uni.all = Object.assign({}, def.uni.all, o.uni.all);
   o.today = Object.assign(newDay(), o.today);
   for (const s of o.obj) if (s.slots) for (const k of s.slots) if (k.p && !PR[k.p]) { k.p = null; k.b = []; }
-  o.v = SAVE_V; return o;
+  for (const s of o.obj) if (s.r === undefined) s.r = 0;
+  o.level = levelOf(areaTiles(o)); o.v = SAVE_V; return o;
 }
 function loadGame(txt) {
   const o = typeof txt === "string" ? JSON.parse(txt) : txt;

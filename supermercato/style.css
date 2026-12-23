@@ -7,6 +7,7 @@ button{border:0;background:none;padding:0;cursor:pointer;touch-action:manipulati
 :focus-visible{outline:3px solid #1f6fd0;outline-offset:2px}
 h2,h3,p{margin:0}
 #cv{position:fixed;inset:0;width:100%;height:100%;touch-action:none;display:block}
+#ov{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;display:block}
 svg{display:block;width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
 
 /* barra in alto: cartellini del prezzo */
@@ -102,5 +103,6 @@ textarea{font-size:16px;font-weight:400;height:88px;word-break:break-all}
 #title .seg button{background:var(--paper);border-color:transparent;font:20px/1.1 var(--disp);min-height:60px}#title .seg button small{font:600 13px/1.2 Figtree,system-ui,sans-serif;margin-top:3px}#title .seg button.on{background:var(--ink);color:var(--yel)}#title .seg button.on small{color:#fff}
 #title .lab{margin:13px 0 6px}#title input[type=text]{border-color:transparent}#title .sws{margin:0}#title .btn.red{min-height:56px;font:22px/1 var(--disp);margin-top:16px}#title .btn.alt{background:var(--paper);box-shadow:0 3px 0 var(--yel2)}
 @media(max-width:374px){#speed button{width:29px}#money{font-size:18px;padding:0 9px}#clock{padding:5px 6px 0}}
+@media(max-height:520px){#side{grid-template-columns:1fr 1fr;bottom:calc(76px + env(safe-area-inset-bottom,0px))}#title .in{max-height:92%}}
 @media(min-width:900px){#sheet{left:auto;right:16px;bottom:84px;margin:0;width:440px;border-radius:20px;height:calc(100% - 160px)}#sheet.half{height:calc(100% - 160px)}#title{align-items:flex-start;padding-left:5vw;justify-content:center}#title .in{border-radius:24px;max-height:90%}#side{right:16px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}

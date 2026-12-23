@@ -8,13 +8,25 @@ const DOOR_E = [1, 2];   // colonne dell'ingresso clienti
 const OPEN_AT = 480, CLOSE_AT = 1200, DAY_START = 420, DAY_END = 1260;
 const MIN_PER_SEC = 2.4; // minuti di gioco per secondo a velocità 1x
 
+// Dimensioni del negozio in caselle: danno il nome al negozio. w e h servono solo ad aprire i salvataggi della prima versione.
 const LEVELS = [
-  { name: "Minimarket", w: 10, h: 12, cost: 0, rent: 90 },
-  { name: "Negozio di quartiere", w: 14, h: 16, cost: 11000, rent: 160 },
-  { name: "Supermercato", w: 18, h: 19, cost: 24000, rent: 260 },
-  { name: "Superstore", w: 22, h: 22, cost: 48000, rent: 390 },
-  { name: "Ipermercato", w: 26, h: 25, cost: 90000, rent: 560 }
+  { name: "Minimarket", min: 0, w: 10, h: 13 },
+  { name: "Negozio di quartiere", min: 190, w: 14, h: 16 },
+  { name: "Supermercato", min: 310, w: 18, h: 19 },
+  { name: "Superstore", min: 450, w: 22, h: 22 },
+  { name: "Ipermercato", min: 600, w: 26, h: 25 }
 ];
+// Terreni: sei fasce affiancate, ognuna con una parte dietro (accanto al negozio) e una davanti (verso la strada).
+const LX0 = -16, LX1 = 34, BACK_H = 18;
+const BANDS = [
+  { k: "l2", x: -16, w: 8, b: ["Terreno a sinistra", 15000], f: ["Parcheggio a sinistra", 9000] },
+  { k: "l1", x: -8, w: 8, b: ["Locale accanto, a sinistra", 9000], f: ["Cortile a sinistra", 6000] },
+  { k: "c", x: 0, w: 10, b: ["Il tuo locale", 0], f: ["Piazzale davanti", 7000] },
+  { k: "r1", x: 10, w: 8, b: ["Locale accanto, a destra", 9000], f: ["Cortile a destra", 6000] },
+  { k: "r2", x: 18, w: 8, b: ["Terreno a destra", 15000], f: ["Parcheggio a destra", 9000] },
+  { k: "r3", x: 26, w: 8, b: ["Terreno in fondo a destra", 23000], f: ["Piazzale in fondo a destra", 13000] }
+];
+const TILE_COST = 110, WH_TILE_COST = 85, DEMO_COST = 25;
 
 const DEPTS = {
   ort: { n: "Ortofrutta", kind: "ort", c: "#3f9b3a" },
@@ -208,7 +220,8 @@ const GOALS = [
   { id: "c50", n: "Servi 50 clienti", r: 800, f: s => s.stats.served >= 50 },
   { id: "p24", n: "Vendi 32 prodotti diversi", r: 1000, f: s => carried(s).length >= 32, go: "arredi" },
   { id: "r65", n: "Arriva a 65 di reputazione", r: 1200, f: s => s.rep >= 65 },
-  { id: "lv1", n: "Amplia il negozio", r: 2000, f: s => s.level >= 1, go: "ampliamenti" },
+  { id: "lv1", n: "Allarga le mura del negozio", r: 2000, f: s => areaTiles(s) > 120, go: "ampliamenti" },
+  { id: "land", n: "Compra un terreno", r: 1500, f: s => s.lots.length > 1, go: "ampliamenti" },
   { id: "thf", n: "Ferma un ladro", r: 600, f: s => s.stats.caught > 0 },
   { id: "s5", n: "Arriva a 6 dipendenti", r: 1500, f: s => s.staff.length > 6, go: "assumi" },
   { id: "p60", n: "Vendi 60 prodotti diversi", r: 6000, f: s => carried(s).length >= 60, go: "arredi" },

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Il mio supermercato</title>
-<meta name="claude:search" content="Gioco gestionale 2D in italiano per telefono: gestisci un supermercato che parte da un piccolo minimarket. Si ordina e si espone la merce, si fanno offerte, si assumono e licenziano cassieri e addetti, si danno ordini diretti in stile The Sims, si fermano i ladri e si personalizzano muri, pavimenti e divise. Grafica colorata vista dall'alto. Supermarket tycoon, simulatore di negozio.">
+<meta name="claude:search" content="Gioco gestionale 3D in italiano per telefono: gestisci un supermercato che parte da un piccolo minimarket. Si ordina e si espone la merce, si fanno offerte, si assumono e licenziano cassieri e addetti, si danno ordini diretti in stile The Sims, si fermano i ladri e si personalizzano muri, pavimenti e divise. Si comprano i terreni accanto e si disegnano le mura del negozio. Visuale 3D dall'alto che si ruota e si ingrandisce, in stile The Sims. Supermarket tycoon, simulatore di negozio.">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <meta name="theme-color" content="#ffd92e">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -11,7 +11,8 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
-<canvas id="cv" aria-label="Il tuo supermercato"></canvas>
+<canvas id="cv" aria-label="Il tuo supermercato in 3D"></canvas>
+<canvas id="ov" aria-hidden="true"></canvas>
 
 <header id="hud" hidden>
   <button id="money" data-a="sheet" data-t="conti" aria-label="Apri i conti"></button>
@@ -33,7 +34,10 @@
 
 <script src="js/data.js"></script>
 <script src="js/sim.js"></script>
-<script src="js/draw.js"></script>
+<script src="js/art.js"></script>
+<script src="lib/three.min.js"></script>
+<script src="js/models.js"></script>
+<script src="js/world.js"></script>
 <script src="js/ui.js"></script>
 </body>
 </html>

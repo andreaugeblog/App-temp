@@ -19,7 +19,10 @@ const I = {
   star: '<svg viewBox="0 0 24 24"><path d="M12 2.500l3 6.300 6.800.9-5 4.800 1.300 6.900L12 18l-6.100 3.400 1.300-6.900-5-4.800 6.800-.9z"/></svg>',
   x: '<svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg>',
   pause: '<svg viewBox="0 0 24 24"><path d="M6 4h4v16H6zM14 4h4v16h-4z" stroke="none"/></svg>',
-  sign: '<svg viewBox="0 0 24 24"><path d="M3 9h18v9H3zM7 9l5-6 5 6"/></svg>'
+  turn: '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.600-5.900M20 3v5h-5"/></svg>',
+  up: '<svg viewBox="0 0 24 24"><path d="M4 21V5h16v16M4 10h16M4 15h16M10 5v5M15 10v5M9 15v6"/></svg>',
+  auto: '<svg viewBox="0 0 24 24"><path d="M4 21V4h8v11h8v6zM4 9h8M4 15h8"/></svg>',
+  down: '<svg viewBox="0 0 24 24"><path d="M3 21v-5h18v5zM9 16v5M15 16v5"/><path d="M12 3v8M8.500 8l3.500 3.500L15.500 8"/></svg>'
 };
 
 // ---------- suoni ----------
@@ -63,13 +66,14 @@ async function initCloud() {
 // ---------- barra, avvisi ----------
 const hhmm = m => String(Math.floor(m / 60) % 24).padStart(2, "0") + ":" + String(Math.floor(m % 60 / 5) * 5).padStart(2, "0");
 const WD = ["Lun", "Mar", "Mer", "Gio", "Ven", "Sab", "Dom"];
+const WALLN = { auto: "automatici", up: "alti", down: "bassi" };
 const setT = (el, h) => { if (el._h !== h) { el._h = h; el.innerHTML = h; } };
 function drawHud() {
   $("money").className = S.money < 0 ? "neg" : ""; setT($("money"), eur(Math.round(S.money)));
   setT($("hour"), hhmm(S.min)); setT($("day"), `${WD[(S.day - 1) % 7]}, g. ${S.day}`); setT($("rep"), I.star + Math.round(S.rep));
   setT($("speed"), [0, 1, 2, 4].map(v => `<button data-a="speed" data-v="${v}" class="${ui.speed === v ? "on" : ""}" aria-label="${v ? "Velocità " + v : "Pausa"}">${v ? v + "×" : I.pause}</button>`).join(""));
-  const a = alerts().slice(0, 3); document.body.classList.toggle("open", !!ui.tab || !!R.sel || !!view.ghost || !!ui.modal); setT($("alerts"), ui.tab || view.ghost ? "" : a.map(k => `<button class="${k.k}" data-a="go" data-t="${k.go}"><i></i>${k.t}</button>`).join(""));
-  setT($("side"), ui.tab || view.ghost || R.sel ? "" : `<button data-a="open" class="${S.open ? "" : "on"}" aria-label="${S.open ? "Chiudi il negozio" : "Apri il negozio"}" title="${S.open ? "Chiudi" : "Apri"}"><span style="font:14px/1 var(--disp)">${S.open ? "Chiudi" : "Apri"}</span></button><button data-a="heat" class="${view.heat ? "on" : ""}" aria-label="Dove si vende di più">${I.flame}</button><button data-a="center" aria-label="Inquadra tutto">${I.center}</button><button data-a="sheet" data-t="opzioni" aria-label="Opzioni">${I.gear}</button>`);
+  const a = alerts().slice(0, 3); document.body.classList.toggle("open", !!ui.tab || !!R.sel || !!view.ghost || !!view.wall || !!ui.modal); setT($("alerts"), ui.tab || view.ghost || view.wall ? "" : a.map(k => `<button class="${k.k}" data-a="go" data-t="${k.go}"><i></i>${k.t}</button>`).join(""));
+  setT($("side"), ui.tab || view.ghost || view.wall || R.sel ? "" : `<button data-a="open" class="${S.open ? "" : "on"}" aria-label="${S.open ? "Chiudi il negozio" : "Apri il negozio"}" title="${S.open ? "Chiudi" : "Apri"}"><span style="font:14px/1 var(--disp)">${S.open ? "Chiudi" : "Apri"}</span></button><button data-a="spin" aria-label="Ruota la vista">${I.turn}</button><button data-a="walls" aria-label="Muri: ${WALLN[view.walls]}">${I[view.walls]}</button><button data-a="heat" class="${view.heat ? "on" : ""}" aria-label="Dove si vende di più">${I.flame}</button><button data-a="center" aria-label="Inquadra tutto">${I.center}</button><button data-a="sheet" data-t="opzioni" aria-label="Opzioni">${I.gear}</button>`);
   const inc = S.orders.length;
   setT($("nav"), [["ordini", "Ordini", I.truck, inc], ["merce", "Merce", I.tag, 0], ["staff", "Personale", I.team, 0], ["conti", "Conti", I.euro, 0], ["costruisci", "Negozio", I.build, 0]].map(([t, n, i, b]) => `<button data-a="sheet" data-t="${t}" class="${ui.tab === t ? "on" : ""}">${b ? `<b>${b}</b>` : ""}${i}${n}</button>`).join(""));
   const th = R.cust.find(c => c.st === "flee"), ch = th && S.staff.some(s => s.task && s.task.k === "chase" && s.task.c === th.id);
@@ -77,7 +81,7 @@ function drawHud() {
   drawWho();
 }
 function drawWho() {
-  const a = R.sel && R.sel.a; if (a && !S.staff.includes(a)) R.sel = null; $("who").hidden = !R.sel || !!ui.tab || !!view.ghost; if ($("who").hidden) return;
+  const a = R.sel && R.sel.a; if (a && !S.staff.includes(a)) R.sel = null; $("who").hidden = !R.sel || !!ui.tab || !!view.ghost || !!view.wall; if ($("who").hidden) return;
   const h = `<div class="top"><canvas data-por="${a.id}" width="104" height="120"></canvas><div style="flex:1"><h3>${esc(a.name)}</h3><div class="now">${esc(taskName(a.task))}</div><div class="row" style="margin-top:5px;gap:10px"><div style="flex:1"><small class="sub">Energia</small>${bar(a.en)}</div><div style="flex:1"><small class="sub">Morale</small>${bar(a.mor)}</div></div></div><button class="x" data-a="unsel" aria-label="Chiudi">${I.x}</button></div>`
     + (a.queue.length ? `<div class="q">${a.queue.map((t, i) => `<button data-a="unq" data-i="${i}">${esc(taskName(t))} ✕</button>`).join("")}</div>` : `<div class="tip">Tocca uno scaffale, una cassa, la merce arrivata o il pavimento per dare un ordine.</div>`)
     + `<div class="row"><button class="btn sm ${a.auto ? "" : "alt"}" data-a="auto">${a.auto ? "Lavora da solo: sì" : "Lavora da solo: no"}</button><button class="btn sm alt" data-a="rest">Pausa</button><button class="btn sm alt" data-a="emp" data-id="${a.id}">Scheda</button></div>`;
@@ -90,7 +94,7 @@ function portraits(root) {
 
 // ---------- pannelli ----------
 const TITLES = { ordini: "Ordini", merce: "Merce e offerte", staff: "Personale", conti: "Conti", costruisci: "Il negozio", obiettivi: "Obiettivi", opzioni: "Opzioni", scaffale: "", scegli: "Scegli il prodotto", prodotto: "" };
-function openSheet(t, ctx) { ui.tab = t; ui.ctx = ctx || null; $("menu").hidden = true; drawSheet(true); drawHud(); }
+function openSheet(t, ctx) { if (view.wall) endWalls(); ui.tab = t; ui.ctx = ctx || null; $("menu").hidden = true; drawSheet(true); drawHud(); }
 function closeSheet() { ui.tab = null; view.selObj = null; $("sheet").hidden = true; $("sheet").innerHTML = ""; }
 const tabs = (g, list) => { const cur = ui.sub[g] || list[0][0]; return `<div class="tabs">${list.map(([k, n]) => `<button data-a="sub" data-g="${g}" data-k="${k}" class="${k === cur ? "on" : ""}">${n}</button>`).join("")}</div>`; };
 function drawSheet(top) {
@@ -136,7 +140,7 @@ const PAN = {
     return { back: 1, title: p.n, body: `<div class="row" style="gap:16px"><img src="${purl(id)}" alt="" style="width:88px;height:88px"><div><span class="big">${eur(sp)}</span><small class="sub">Lo paghi ${eur(p.cost)}, consigliato ${eur(p.price)}</small><span class="pill ${mood[1]}" style="margin-top:5px">${mood[0]}</span></div></div>
       <div class="card"><div class="row sp"><h3>Prezzo</h3><b>${m >= 0 ? "Guadagno" : "Perdita"} ${eur(r2(Math.abs(sp - p.cost)))} al pezzo (${m}%)</b></div><div class="row" style="margin-top:9px"><button class="btn alt" data-a="price" data-v="-.1">−0,10</button><button class="btn alt" data-a="price" data-v="0">Consigliato</button><button class="btn alt" data-a="price" data-v=".1">+0,10</button></div>${pr !== p.price ? `<small class="sub" style="margin-top:7px">Prezzo base ${eur(pr)}</small>` : ""}</div>
       <div class="card"><h3>Offerta</h3><div class="seg" style="margin:9px 0;flex-wrap:wrap">${[0, 10, 20, 30, 50].map(d => `<button style="min-width:56px" data-a="offer" data-v="${d}" class="${o === d ? "on" : ""}">${d ? "−" + d + "%" : "No"}</button>`).join("")}</div><div class="seg">${[1, 3, 7].map(d => `<button data-a="offdays" data-v="${d}" class="${days === d ? "on" : ""}">${d === 1 ? "1 giorno" : d + " giorni"}</button>`).join("")}</div>${o ? `<small class="sub" style="margin-top:7px">Finisce alla chiusura del giorno ${S.offers[id].until}.</small>` : ""}</div>
-      <div class="card"><h3>Dove si trova</h3><p style="margin:5px 0 9px">${inShelf.length ? inShelf.map(k => `${FURN[k.t].n}${al[k.y] ? ", corsia " + al[k.y] : ""}`).join("; ") + "." : "Non è esposto: i clienti non possono comprarlo."} In magazzino ce ne sono ${whQty(id) + dockQty(id)}${p.life ? `. Dura ${p.life} giorni` : ""}.</p>${inShelf.length ? "" : `<button class="btn wide" data-a="expose" data-p="${id}">Metti nel primo posto libero adatto</button>`}</div>
+      <div class="card"><h3>Dove si trova</h3><p style="margin:5px 0 9px">${inShelf.length ? inShelf.map(k => `${FURN[k.t].n}${k.t !== "iso" ? ", corsia " + al[aisleKey(k)] : ""}`).join("; ") + "." : "Non è esposto: i clienti non possono comprarlo."} In magazzino ce ne sono ${whQty(id) + dockQty(id)}${p.life ? `. Dura ${p.life} giorni` : ""}.</p>${inShelf.length ? "" : `<button class="btn wide" data-a="expose" data-p="${id}">Metti nel primo posto libero adatto</button>`}</div>
       ${h.length ? `<div class="card"><h3>Venduti negli ultimi giorni</h3>${chart(h.map((v, i) => [v, S.day - h.length + i]))}</div>` : ""}` };
   },
   staff() {
@@ -170,25 +174,28 @@ const PAN = {
     }
     if (g === "banca") return { tabs: tb, body: S.loan ? `<div class="card"><h3>Prestito in corso</h3><p>Restano ${eur(S.loan.left)}. Paghi ${eur(S.loan.rate)} al giorno.</p><button class="btn wide" style="margin-top:9px" data-a="payloan" ${S.money < S.loan.left ? "disabled" : ""}>Estingui subito, ${eur(S.loan.left)}</button></div>` : `<p class="sub">Un prestito alla volta. La rata si paga ogni sera.</p>` + [[10000, 20, .08], [30000, 30, .11], [70000, 40, .15]].map(([v, d, i]) => `<div class="card row sp"><div><h3>${eur(v)}</h3><small class="sub">${d} rate da ${eur(Math.round(v * (1 + i) / d))}. Interessi ${eur(v * i)}</small></div><button class="btn sm" data-a="loan" data-v="${v}" data-d="${d}" data-i="${i}">Richiedi</button></div>`).join("") };
     if (g === "pub") return { tabs: tb, body: `<p class="sub">Clienti previsti oggi: circa ${Math.round(customersPerDay())}.</p>` + Object.entries(ADS).map(([k, a]) => { const on = S.ads.find(x => x.t === k); return `<div class="card row sp"><div style="flex:1"><h3>${a.n}</h3><small class="sub">${a.d}</small></div>${on ? `<span class="pill g">Attiva fino al giorno ${on.until}</span>` : `<button class="btn sm" data-a="ad" data-k="${k}">${eur(a.cost)}</button>`}</div>`; }).join("") };
-    return { tabs: tb, body: `<span class="big">${eur(Math.round(S.money))}</span><small class="sub">in cassa. Capitale iniziale ${eur(S.start)}</small><div class="card"><h3>Movimenti di oggi</h3><table class="led">${Object.entries(CATS).filter(([k]) => T0[k]).map(([k, [n, s]]) => `<tr><td>${n}</td><td class="${s > 0 ? "pos" : ""}">${s > 0 ? "+" : "−"}${eur(T0[k])}</td></tr>`).join("") || "<tr><td>Ancora nessun movimento</td><td></td></tr>"}</table></div><div class="card"><h3>Da pagare stasera</h3><table class="led"><tr><td>Stipendi (${S.staff.length - 1} dipendenti)</td><td>${eur(wagesTotal())}</td></tr><tr><td>Affitto</td><td>${eur(lvl().rent)}</td></tr><tr><td>Energia</td><td>${eur(energyCost())}</td></tr>${S.loan ? `<tr><td>Rata del prestito</td><td>${eur(S.loan.rate)}</td></tr>` : ""}<tr class="tot"><td>Totale</td><td>${eur(fixedCosts())}</td></tr></table></div><div class="card"><h3>Clienti di oggi</h3><table class="led"><tr><td>Entrati</td><td>${T0.cust}</td></tr><tr><td>Hanno pagato</td><td>${T0.served}</td></tr><tr><td>Usciti senza comprare</td><td>${T0.lost}</td></tr><tr><td>Merce rubata</td><td>${eur(T0.theft)}</td></tr></table></div>` };
+    return { tabs: tb, body: `<span class="big">${eur(Math.round(S.money))}</span><small class="sub">in cassa. Capitale iniziale ${eur(S.start)}</small><div class="card"><h3>Movimenti di oggi</h3><table class="led">${Object.entries(CATS).filter(([k]) => T0[k]).map(([k, [n, s]]) => `<tr><td>${n}</td><td class="${s > 0 ? "pos" : ""}">${s > 0 ? "+" : "−"}${eur(T0[k])}</td></tr>`).join("") || "<tr><td>Ancora nessun movimento</td><td></td></tr>"}</table></div><div class="card"><h3>Da pagare stasera</h3><table class="led"><tr><td>Stipendi (${S.staff.length - 1} dipendenti)</td><td>${eur(wagesTotal())}</td></tr><tr><td>Affitto</td><td>${eur(rent())}</td></tr><tr><td>Energia</td><td>${eur(energyCost())}</td></tr>${S.loan ? `<tr><td>Rata del prestito</td><td>${eur(S.loan.rate)}</td></tr>` : ""}<tr class="tot"><td>Totale</td><td>${eur(fixedCosts())}</td></tr></table></div><div class="card"><h3>Clienti di oggi</h3><table class="led"><tr><td>Entrati</td><td>${T0.cust}</td></tr><tr><td>Hanno pagato</td><td>${T0.served}</td></tr><tr><td>Usciti senza comprare</td><td>${T0.lost}</td></tr><tr><td>Merce rubata</td><td>${eur(T0.theft)}</td></tr></table></div>` };
   },
   costruisci() {
-    const g = ui.sub.neg || "arredi", tb = tabs("neg", [["arredi", "Arredi"], ["amplia", "Ampliamenti"], ["stile", "Colori"], ["sic", "Sicurezza"]]);
-    if (g === "amplia") return { tabs: tb, body: LEVELS.map((l, i) => `<div class="card" ${i < S.level ? `style="opacity:.55"` : ""}><div class="row sp"><div style="flex:1"><h3>${l.n || l.name}</h3><small class="sub">${l.w} × ${l.h} caselle, affitto ${eur(l.rent)} al giorno</small></div>${i === S.level ? `<span class="pill g">Sei qui</span>` : i < S.level ? "" : i === S.level + 1 ? `<button class="btn red" data-a="expand" ${S.money < l.cost ? "disabled" : ""}>${eur(l.cost)}</button>` : `<span class="pill">${eur(l.cost)}</span>`}</div></div>`).join("") + `<p class="sub">Gli scaffali restano dove sono, le casse si spostano vicino alla nuova uscita. Anche il magazzino si allarga.</p>` };
+    const g = ui.sub.neg || "arredi", tb = tabs("neg", [["arredi", "Arredi"], ["amplia", "Terreni e mura"], ["stile", "Colori"], ["sic", "Sicurezza"]]);
+    if (g === "amplia") {
+      const n = areaTiles(S), nx = LEVELS[S.level + 1], l = LOTS(), can = l.filter(canBuyLot), mine = l.filter(k => owned(k.id)), far = l.length - can.length - mine.length;
+      return { tabs: tb, body: `<div class="card"><div class="row sp"><h3>${lvl().name}</h3><b>${n + S.ww * WH} m²</b></div><small class="sub">Negozio ${n} m², magazzino ${S.ww * WH} m². Affitto ${eur(rent())} al giorno.${nx ? ` Con ${nx.min} m² di negozio diventa: ${nx.name.toLowerCase()}.` : ""}</small><button class="btn red wide" style="margin-top:11px" data-a="drawwalls">Disegna le mura col dito</button></div>
+        <p class="sub">Costruire costa ${eur(TILE_COST)} al m² (${eur(WH_TILE_COST)} in magazzino), demolire ${eur(DEMO_COST)}. Puoi fare la forma che vuoi, anche a L, sui terreni che possiedi.</p><p class="lab">Terreni in vendita</p>` + can.map(k => `<div class="card row sp"><div style="flex:1"><h3>${k.n}</h3><small class="sub">${k.w} × ${k.h} m, ${k.w * k.h} m²</small></div><button class="btn sm" data-a="buyland" data-k="${k.id}" ${S.money < k.cost ? "disabled" : ""}>${eur(k.cost)}</button></div>`).join("") + (far ? `<p class="sub">Altri ${far} si potranno comprare quando avrai quelli confinanti.</p>` : "") + `<p class="lab">Già tuoi</p><p>${mine.map(k => k.n).join(", ")}.</p>` };
+    }
     if (g === "sic") return { tabs: tb, body: Object.entries(SECUR).map(([k, s]) => `<div class="card row sp"><div style="flex:1"><h3>${s.n}</h3><small class="sub">${s.d}</small></div>${S.sec[k] ? `<span class="pill g">Installate</span>` : `<button class="btn sm" data-a="sec" data-k="${k}">${eur(s.cost)}</button>`}</div>`).join("") + `<p class="sub">Anche una guardia aiuta: più è attenta, più da lontano nota i ladri.</p>` };
     if (g === "stile") {
       const s = S.style, W1 = ["#f6c445", "#ef8a5a", "#e2606a", "#d98ab8", "#8f7ad0", "#5b9ad8", "#4fb3a8", "#7fb35a", "#f3ead6", "#c9b79c", "#7d8590", "#ffffff"];
       return { tabs: tb, half: 1, body: `<p class="lab">Nome sull'insegna</p><input type="text" id="shopname" maxlength="22" value="${esc(S.name)}" style="margin:6px 0 10px">
         <p class="lab">Muri</p>${sws("sty", "wall", W1, s.wall)}<p class="lab">Decorazione dei muri</p><div class="pats">${[["tinta", "Tinta unita"], ["fascia", "Fascia"], ["righe", "Righe"], ["mattonelle", "Mattonelle"], ["pois", "Pois"]].map(([k, n]) => `<button data-a="pat" data-f="pat" data-k="${k}" class="${s.pat === k ? "on" : ""}"><canvas data-pat="${k}" width="180" height="84"></canvas>${n}</button>`).join("")}</div>${s.pat !== "tinta" ? `<p class="lab">Secondo colore</p>${sws("sty", "wall2", ["#ffffff", "#fff6dc", ...W1.slice(0, 8), "#3a3f48"], s.wall2)}` : ""}
         <p class="lab">Pavimento</p><div class="seg" style="flex-wrap:wrap;margin:7px 0 10px">${[["piastrelle", "Piastrelle"], ["scacchi", "Scacchi"], ["diamante", "Rombi"], ["parquet", "Parquet"], ["liscio", "Liscio"]].map(([k, n]) => `<button style="min-width:88px" data-a="pat" data-f="fpat" data-k="${k}" class="${s.fpat === k ? "on" : ""}">${n}</button>`).join("")}</div>${sws("sty", "floor", ["#f7ecd6", "#ece4d4", "#f7f5ef", "#dfe6ea", "#d8b486", "#b98a5a", "#c9d8c0", "#f0d3cf", "#8a8f98"], s.floor)}<p class="lab">Fughe e disegno del pavimento</p>${sws("sty", "floor2", ["#eedcb9", "#dcd1bc", "#c9ced2", "#ffffff", "#a87a4a", "#3a3f48", "#e2606a", "#5b9ad8", "#7fb35a"], s.floor2)}
-        <p class="lab">Insegna, corsie e furgone</p>${sws("sty", "sign", ["#d7263d", "#f2852a", "#1d7a6e", "#4fa84a", "#1f5fae", "#1f3a5f", "#7a4ac0", "#c83a86", "#2b2f36", "#ffd92e"], s.sign)}`,
+        <p class="lab">Insegna e furgone</p>${sws("sty", "sign", ["#d7263d", "#f2852a", "#1d7a6e", "#4fa84a", "#1f5fae", "#1f3a5f", "#7a4ac0", "#c83a86", "#2b2f36", "#ffd92e"], s.sign)}`,
         after(el) { for (const c of el.querySelectorAll("[data-pat]")) { const g = c.getContext("2d"); g.scale(1.6, 1.6); wallFace(g, 0, 0, 113, 53, s.wall, s.wall2, c.dataset.pat); } } };
     }
-    return { tabs: tb, body: `<p class="sub">Scegli un arredo, poi tocca il punto del negozio dove metterlo. Per spostare o vendere un arredo già presente, toccalo nel negozio.</p>` + Object.entries(FURN).map(([k, f]) => `<div class="it"><canvas data-fur="${k}" width="144" height="144" style="width:60px;height:60px;flex:none"></canvas><div class="t"><b>${f.n}</b><small>${f.d}${f.en ? `. Energia ${eur(f.en)} al giorno` : ""}</small></div><button class="btn sm" data-a="build" data-k="${k}" ${S.money < f.cost ? "disabled" : ""}>${eur(f.cost)}</button></div>`).join(""),
-      after(el) { for (const c of el.querySelectorAll("[data-fur]")) { const k = c.dataset.fur, g = c.getContext("2d"), t = isTill({ t: k }), w = t ? 56 : fw({ t: k }) * T, z = 144 / Math.max(w + 8, t ? 150 : 94); g.setTransform(z, 0, 0, z, 72 - z * (t ? 60 : w / 2), t ? 58 * z : 72); drawObj(g, { id: -9, t: k, x: 0, y: 0, v: k.charCodeAt(0) * 9 + k.charCodeAt(1), slots: FURN[k].slots ? Array.from({ length: FURN[k].slots }, (_, i) => ({ p: PLIST.filter(p => FURN[k].kinds.includes(p.kind))[i].id, b: [[34, 9999]] })) : undefined }); delete objCache[-9]; delete R.till[-9]; } } };
+    return { tabs: tb, body: `<p class="sub">Scegli un arredo, poi toccalo o trascinalo dove vuoi e giralo. Per spostare o vendere un arredo già presente, toccalo nel negozio.</p>` + Object.entries(FURN).map(([k, f]) => `<div class="it"><img src="${thumb(k)}" alt="" style="width:72px;height:72px;border-radius:12px"><div class="t"><b>${f.n}</b><small>${f.d}${f.en ? `. Energia ${eur(f.en)} al giorno` : ""}</small></div><button class="btn sm" data-a="build" data-k="${k}" ${S.money < f.cost ? "disabled" : ""}>${eur(f.cost)}</button></div>`).join("") };
   },
   scaffale() {
-    const o = S.obj.find(k => k.id === ui.ctx.o); if (!o) { ui.tab = "costruisci"; return PAN.costruisci(); } const al = aisles()[o.y], h = Math.round(R.heat[o.id] || 0);
+    const o = S.obj.find(k => k.id === ui.ctx.o); if (!o) { ui.tab = "costruisci"; return PAN.costruisci(); } const al = o.t !== "iso" && aisles()[aisleKey(o)], h = Math.round(R.heat[o.id] || 0);
     return { half: 1, title: FURN[o.t].n + (al ? `, corsia ${al}` : ""), body: `${h > 3 ? `<span class="pill r">Venduti ${h} pezzi nell'ultima ora</span>` : ""}` + o.slots.map((k, i) => k.p ? `<div class="it">${img(k.p)}<div class="t"><b>${PR[k.p].n} ${offerOf(k.p) ? `<span class="pill r">−${offerOf(k.p)}%</span>` : ""}</b><small>${bq(k.b)}/${PR[k.p].cap} esposti, ${whQty(k.p) + dockQty(k.p)} in magazzino</small>${bar(bq(k.b), PR[k.p].cap)}<div class="acts" style="margin-top:8px"><button class="btn sm" data-a="refill" data-i="${i}" ${whQty(k.p) + dockQty(k.p) && bq(k.b) < PR[k.p].cap ? "" : "disabled"}>Rifornisci</button><button class="btn sm alt" data-a="prod" data-p="${k.p}">Prezzo e offerta</button><button class="btn sm alt" data-a="choose" data-i="${i}">Cambia</button></div></div></div>` : `<div class="it"><div class="t"><b>Posto libero</b><small>Scegli cosa vendere qui</small></div><button class="btn" data-a="choose" data-i="${i}">Scegli prodotto</button></div>`).join("") + `<div class="acts"><button class="btn alt" data-a="move">Sposta</button><button class="btn alt" data-a="sell">Vendi, +${eur(FURN[o.t].cost * .5)}</button></div>` };
   },
   arredo() {
@@ -213,7 +220,8 @@ function drawModal() {
   if (m.k === "day") { const r = m.rec; c = "receipt"; h = `<h2>Chiusura del giorno ${r.day}</h2><p class="sub">${esc(S.name)}. ${r.served} clienti serviti${r.lost ? `, ${r.lost} usciti senza comprare` : ""}. Reputazione ${r.rep}.</p>${ledTable(r)}${m.top.length ? `<p class="lab">I più venduti</p><div class="row" style="gap:12px">${m.top.map(([p, q]) => `<span class="row" style="gap:5px"><img src="${purl(p)}" alt="" style="width:32px;height:32px"><span style="font-size:14px;line-height:1.15">${PR[p].n}<br><b>${q}</b></span></span>`).join("")}</div>` : ""}${m.notes.length ? `<div class="warn">${m.notes.map(esc).join("<br>")}</div>` : ""}${S.money < 0 ? `<div class="warn"><b>Sei in rosso di ${eur(-S.money)}.</b> ${S.money < -8000 ? "Il negozio non può andare avanti senza un aiuto." : "Riduci le spese o chiedi un prestito in Conti, Banca."}</div>` : ""}${S.money < -8000 ? `<div class="acts"><button class="btn red" data-a="rescue">Accetta 15.000 € dalla banca</button><button class="btn alt" data-a="totitle">Dichiara fallimento</button></div>` : `<button class="btn red wide" style="margin-top:12px" data-a="nextday">Inizia il giorno ${S.day}</button>`}`; }
   else if (m.k === "deal") { const c = S.cands.find(k => k.id === m.id), p = acceptProb(c, m.w, m.tr), d = Math.round(p * 100); h = `<h2>Tratta con ${esc(c.name)}</h2><p>${ROLES[c.role].n}. Chiede ${eur(c.ask)} al giorno.${c.no ? " Ha già rifiutato una volta: al prossimo no se ne va." : ""}</p><p class="big" id="dw">${eur(m.w)}</p><input type="range" id="wage" min="${Math.round(c.wage * .65)}" max="${Math.round(c.wage * 1.35)}" value="${m.w}" aria-label="Stipendio al giorno"><div class="seg" style="margin:8px 0"><button data-a="contract" data-v="" class="${m.tr ? "" : "on"}">Indeterminato<small>Morale più alto</small></button><button data-a="contract" data-v="1" class="${m.tr ? "on" : ""}">In prova<small>7 giorni, licenziamento facile</small></button></div><p>Probabilità che accetti: <b id="dp">${d}%</b></p><div class="acts"><button class="btn red" data-a="offerjob">Fai l'offerta</button><button class="btn alt" data-a="cancel">Annulla</button></div>`; }
   else if (m.k === "fire") { const a = S.staff.find(k => k.id === m.id), f = fireCost(a); h = `<h2>Licenziare ${esc(a.name)}?</h2><p>Ecco quanto ti costerebbe:</p><table class="led">${f.rows.map(r => `<tr><td>${r[0]}</td><td>${eur(r[1])}</td></tr>`).join("")}<tr class="tot"><td>Totale</td><td>${eur(f.tot)}</td></tr></table>${f.trial ? `<p class="sub">È ancora in prova: puoi chiudere il contratto senza indennità.</p>` : `<div class="warn"><b>Rischio di vertenza: ${Math.round(f.risk * 100)}%.</b> Se ti fa causa e vince, paghi altri ${eur(f.amt)} entro pochi giorni. Anche il morale dei colleghi scende.</div>`}<div class="acts" style="display:grid"><button class="btn red" data-a="dofire">Licenzia e paga ${eur(f.tot)}</button>${f.deal ? `<button class="btn" data-a="dodeal">Accordo senza rischio di causa, ${eur(f.deal)}</button>` : ""}<button class="btn alt" data-a="cancel">Annulla</button></div>`; }
-  else if (m.k === "intro") h = `<h2>Benvenuto in negozio!</h2><p>Sei il responsabile di <b>${esc(S.name)}</b>. Alle 8:00 si apre e hai già un po' di merce esposta.</p><p><b>1. Assumi un cassiere</b> in Personale. Finché non c'è, in cassa ci vai tu.</p><p><b>2. Ordina la merce</b> che finisce. Il camion la scarica in magazzino e gli addetti la portano sugli scaffali.</p><p><b>3. Dai ordini diretti:</b> tocca una persona della squadra, poi tocca dove deve lavorare. Tu sei quello con la stella.</p><button class="btn red wide" style="margin-top:10px" data-a="cancel">Inizia</button>`.replace("Benvenuto in negozio!", "Il negozio è tuo!").replace("Tu sei quello con la stella", "La stella indica te");
+  else if (m.k === "intro") h = `<h2>Benvenuto in negozio!</h2><p>Sei il responsabile di <b>${esc(S.name)}</b>. Alle 8:00 si apre e hai già un po' di merce esposta.</p><p><b>1. Assumi un cassiere</b> in Personale. Finché non c'è, in cassa ci vai tu.</p><p><b>2. Ordina la merce</b> che finisce. Il camion la scarica in magazzino e gli addetti la portano sugli scaffali.</p><p><b>3. Dai ordini diretti:</b> tocca una persona della squadra, poi tocca dove deve lavorare. Tu sei quello con la stella.</p><p><b>Visuale:</b> un dito per spostarti, due dita per ingrandire e ruotare.</p><button class="btn red wide" style="margin-top:10px" data-a="cancel">Inizia</button>`.replace("Benvenuto in negozio!", "Il negozio è tuo!").replace("Tu sei quello con la stella", "La stella indica te");
+  else if (m.k === "news") h = `<h2>Il negozio ora è in 3D</h2><p>La tua partita è rimasta com'era: soldi, merce, scaffali e squadra.</p><p><b>Visuale:</b> un dito per spostarti, due dita per ingrandire e ruotare. I muri davanti si abbassano da soli.</p><p><b>Terreni e mura:</b> in Negozio compri i terreni accanto e disegni col dito la forma del locale.</p><p><b>Arredi:</b> quando li metti o li sposti, adesso puoi girarli.</p><button class="btn red wide" style="margin-top:10px" data-a="cancel">Vediamo</button>`;
   else if (m.k === "ask") h = `<h2>${m.t}</h2><p>${m.d}</p><div class="acts"><button class="btn red" data-a="yes">${m.y}</button><button class="btn alt" data-a="cancel">Annulla</button></div>`;
   el.innerHTML = `<div class="${c}">${h}</div>`;
 }
@@ -229,7 +237,7 @@ const A = {
   speed(d) { ui.speed = +d.v; if (+d.v) ui.last = +d.v; },
   go(d) { const m = { assumi: ["staff", "staff", "assumi"], arredi: ["costruisci", "neg", "arredi"], ampliamenti: ["costruisci", "neg", "amplia"] }[d.t]; if (m) { ui.sub[m[1]] = m[2]; openSheet(m[0]); } else if (d.t === "ordini") { ui.dept = "cons"; openSheet("ordini"); } else if (d.t === "liberi") { const o = S.obj.find(k => k.slots && k.slots.some(s => !s.p)); if (o) { view.selObj = o.id; openSheet("scaffale", { o: o.id }); } } else openSheet(d.t); },
   open() { if (!S.open && (S.min >= CLOSE_AT)) return toast("Dopo le 20:00 non si può riaprire"); setOpen(!S.open); toast(S.open ? "Il negozio è aperto" : "Il negozio è chiuso"); },
-  heat() { view.heat = !view.heat; if (view.heat) toast("Rosso: si vende molto. Blu: fermo"); }, center() { fitCam(true); },
+  heat() { view.heat = !view.heat; if (view.heat) toast("Rosso: si vende molto. Blu: fermo"); }, center() { fitCam(); }, spin() { spin(Math.PI / 4); }, walls() { view.walls = { auto: "up", up: "down", down: "auto" }[view.walls]; lsSet(KEY + ":muri", view.walls); toast("Muri " + WALLN[view.walls]); },
   stop(d) { if (stopThief(+d.id)) snd("ok"); else toast("Nessuno è libero per inseguirlo", "bad"); },
   // ordini
   dept(d) { ui.dept = d.k; drawSheet(true); }, sup(d) { ui.sup = d.k; }, cart(d) { const p = PR[d.p], v = Math.max(0, (ui.cart[d.p] || 0) + d.v * p.cs); if (v) ui.cart[d.p] = v; else delete ui.cart[d.p]; }, clearcart() { ui.cart = {}; },
@@ -254,33 +262,47 @@ const A = {
   rescue() { pay("loanIn", 15000); const l = (S.loan ? S.loan.left : 0) + 18000; S.loan = { left: l, rate: Math.round(l / 40) }; ui.modal = null; drawModal(); },
   nextday() { ui.modal = null; drawModal(); save(); },
   // negozio
-  expand() { const n = LEVELS[S.level + 1]; ask(`Diventare ${n.name}?`, `I lavori costano ${eur(n.cost)} e l'affitto passa a ${eur(n.rent)} al giorno.`, "Amplia ora", () => { if (expand()) { fitCam(true); closeSheet(); snd("goal"); toast(`Ora sei: ${LEVELS[S.level].name}!`, "good"); } }); },
+  buyland(d) { const l = LOTS().find(k => k.id === d.k); if (!l || !canBuyLot(l)) return toast("Prima compra un terreno confinante", "bad"); ask(`Comprare: ${l.n.toLowerCase()}?`, `${l.w * l.h} m² per ${eur(l.cost)}. Dopo potrai costruirci allargando le mura.`, "Compra", () => { if (!need(l.cost)) return; if (buyLot(l.id)) { snd("goal"); toast("Terreno tuo: ora puoi allargare le mura", "good"); if (view.wall) { replan(); fitLand(); } else if (ui.tab) drawSheet(); else focusOn(l.x + l.w / 2, l.y + l.h / 2); } }); },
+  drawwalls() { closeSheet(); R.sel = null; view.ghost = null; view.wall = { mode: "add", a: null, b: null, plan: null, yaw: cam.yaw }; cam.to = { yaw: Math.round(cam.yaw / (Math.PI / 2)) * Math.PI / 2 }; fitLand(); drawPlace(); drawHud(); },
+  wmode(d) { view.wall.mode = d.k; replan(); }, okwalls() { const w = view.wall, l = S.level; replan(); if (!w.plan || w.plan.err) return; const del = w.mode === "del"; if (applyArea(w.plan)) { w.a = w.b = w.plan = null; snd("goal"); toast(S.level > l ? `Ora sei: ${lvl().name}!` : del ? "Demolizione finita" : `Lavori finiti: il negozio ora è di ${areaTiles(S)} m²`, "good"); save(true); drawPlace(); } }, endwalls() { endWalls(); fitCam(); drawHud(); },
   sec(d) { const s = SECUR[d.k]; if (need(s.cost)) { pay("build", s.cost); S.sec[d.k] = true; toast(s.n + " installate", "good"); } },
   pat(d) { S.style[d.f] = d.k; }, sty(d) { S.style[d.f] = d.k; }, uni(d) { setUni(d.f, d.k); }, hat(d) { setUni("hat", d.k); }, urole(d) { ui.role = d.k; }, ureset() { delete S.uni.roles[ui.role]; },
-  build(d) { closeSheet(); R.sel = null; const f = FURN[d.k], c = f.zone === "m" ? [3, 0] : [Math.floor(W() / 2) - 1, YT() + 6]; let best = null, bd = 1e9; for (let y = 0; y < YB(); y++) for (let x = 0; x < W(); x++) { const k = Math.abs(x - c[0]) + Math.abs(y - c[1]) + (f.slots && f.zone === "n" ? ((y - YT()) % 3 ? 3 : 0) : 0); if (k < bd && !placeError(d.k, x, y)) { bd = k; best = [x, y]; } } const [x, y] = best || c; view.ghost = { t: d.k, x, y, err: placeError(d.k, x, y) }; focusOn(x + f.w / 2, y); drawPlace(); },
+  build(d) {
+    closeSheet(); R.sel = null; const f = FURN[d.k], m = f.zone === "m", c = m ? [S.ww / 2, 1] : [cam.x, cam.z]; let best = null, bd = 1e9;
+    const go = (x, y) => { const k = Math.abs(x + f.w / 2 - c[0]) + Math.abs(y - c[1]) + (f.slots && (y - YT()) % 3 ? 3 : 0); if (k < bd && !placeError(d.k, x, y)) { bd = k; best = [x, y]; } }; if (m) for (let y = 0; y < WH; y++) for (let x = 0; x < S.ww; x++) go(x, y); else eachCell((x, y) => { go(x, y); if (isTill({ t: d.k })) go(x - 1, y); });
+    if (!best) toast("Non c'è spazio: sposta qualcosa o allarga le mura"); const [x, y] = best || [m ? 3 : 1, m ? 0 : YT() + 3]; view.ghost = { t: d.k, x, y, r: 0, err: placeError(d.k, x, y) }; const q = center(view.ghost); focusOn(q[0], q[1], .1); drawPlace(); },
   choose(d) { openSheet("scegli", { o: ui.ctx.o, i: +d.i }); }, assign(d) { const o = S.obj.find(k => k.id === ui.ctx.o); assign(o, ui.ctx.i, d.p); const w = whQty(d.p) + dockQty(d.p); openSheet("scaffale", { o: o.id }); toast(w ? `${PR[d.p].n}: gli addetti lo porteranno qui` : `${PR[d.p].n}: ora ordinalo, in magazzino non c'è`); if (!w && suggested(d.p)) ui.cart[d.p] = suggested(d.p); },
   refill(d) { const o = S.obj.find(k => k.id === ui.ctx.o), a = bestFor(o); if (!a) return toast("Nessuno è libero", "bad"); order(a, { k: "stock", o: o.id, s: +d.i }); toast(a.boss ? "Ci pensi tu" : `${a.name} ci pensa`, "good"); },
-  move() { const o = S.obj.find(k => k.id === ui.ctx.o); closeSheet(); view.ghost = { t: o.t, x: o.x, y: o.y, mv: o.id, slots: o.slots, err: null }; focusOn(o.x + 1, o.y); drawPlace(); }, sell() { const o = S.obj.find(k => k.id === ui.ctx.o); ask(`Vendere: ${FURN[o.t].n.toLowerCase()}?`, `Recuperi ${eur(FURN[o.t].cost * .5)}. La merce esposta torna in magazzino.`, "Vendi", () => { closeSheet(); sellObj(o); }); },
+  move() { const o = S.obj.find(k => k.id === ui.ctx.o); closeSheet(); view.ghost = { t: o.t, x: o.x, y: o.y, r: rot(o), mv: o.id, slots: o.slots, err: null }; const q = center(o); focusOn(q[0], q[1], .1); drawPlace(); }, sell() { const o = S.obj.find(k => k.id === ui.ctx.o); ask(`Vendere: ${FURN[o.t].n.toLowerCase()}?`, `Recuperi ${eur(FURN[o.t].cost * .5)}. La merce esposta torna in magazzino.`, "Vendi", () => { closeSheet(); sellObj(o); }); },
   tocash(d) { const a = emp(d); order(a, { k: "cash", o: ui.ctx.o }, false); toast(a.boss ? "Vai in cassa" : `${a.name} va in cassa`, "good"); closeSheet(); }, wh() { ui.mf = "magazzino"; openSheet("merce"); },
-  okplace() { const g = view.ghost; g.err = placeError(g.t, g.x, g.y, g.mv); if (g.err) return drawPlace(); if (g.mv) { const o = S.obj.find(k => k.id === g.mv); o.x = g.x; o.y = g.y; view.ghost = null; } else { const f = FURN[g.t]; if (!need(f.cost)) return; pay("build", f.cost); const o = mkObj(g.t, g.x, g.y); S.obj.push(o); view.ghost = null; if (o.slots) { relayout(); drawPlace(); snd("ok"); view.selObj = o.id; return openSheet("scaffale", { o: o.id }); } } relayout(); snd("ok"); drawPlace(); }, noplace() { view.ghost = null; drawPlace(); },
+  okplace() { const g = view.ghost; g.err = placeError(g.t, g.x, g.y, g.mv, g.r); if (g.err) return drawPlace(); if (g.mv) { const o = S.obj.find(k => k.id === g.mv); o.x = g.x; o.y = g.y; o.r = g.r; view.ghost = null; } else { const f = FURN[g.t]; if (!need(f.cost)) return; pay("build", f.cost); const o = mkObj(g.t, g.x, g.y, null, g.r); S.obj.push(o); view.ghost = null; if (o.slots) { relayout(); drawPlace(); snd("ok"); view.selObj = o.id; return openSheet("scaffale", { o: o.id }); } } relayout(); snd("ok"); drawPlace(); }, noplace() { view.ghost = null; drawPlace(); }, turnobj() { const g = view.ghost, w = FURN[g.t].w, c = g.c || (g.c = center(g)), r = (g.r + 1) % 4; Object.assign(g, r % 2 ? { x: Math.floor(c[0]), y: Math.round(c[1] - w / 2) } : { x: Math.round(c[0] - w / 2), y: Math.floor(c[1]) }, { r }); g.err = placeError(g.t, g.x, g.y, g.mv, g.r); drawPlace(); },
   // persona selezionata
   unsel() { R.sel = null; }, auto() { A.autoemp({ id: R.sel.a.id }); }, rest() { order(R.sel.a, { k: "rest" }, false); }, unq(d) { R.sel.a.queue.splice(+d.i, 1); }, cmd(d) { const c = ui.cmds[+d.i]; $("menu").hidden = true; c.f(); snd("ok"); },
   // opzioni
   optsnd() { S.snd = !S.snd; }, optpause() { ui.pauseMenu = !ui.pauseMenu; lsSet(KEY + ":pausa", ui.pauseMenu ? "1" : "0"); }, optopen() { S.autoOpen = !S.autoOpen; },
   copy() { const t = $("code"); t.value = serialize(); t.select(); const ok = () => toast("Codice copiato", "good"), no = () => { let r = false; try { r = document.execCommand("copy"); } catch (e) {} r ? ok() : toast("Tieni premuto sul testo e scegli Copia"); }; try { navigator.clipboard.writeText(t.value).then(ok, no); } catch (e) { no(); } return "keep"; },
-  import() { const v = $("code").value.trim(); if (!v) return toast("Prima incolla un codice", "bad"), "keep"; let o; try { o = JSON.parse(v); if (!Array.isArray(o.obj) || !Array.isArray(o.staff)) throw 0; } catch (e) { return toast("Il codice non è valido o è incompleto", "bad"), "keep"; } ask("Caricare questo salvataggio?", "Prende il posto della partita in corso.", "Carica", () => { lsSet(KEY + ":backup", serialize()); loadGame(o); closeSheet(); fitCam(true); save(true); }); return "keep"; },
+  import() { const v = $("code").value.trim(); if (!v) return toast("Prima incolla un codice", "bad"), "keep"; let o; try { o = JSON.parse(v); if (!Array.isArray(o.obj) || !Array.isArray(o.staff)) throw 0; } catch (e) { return toast("Il codice non è valido o è incompleto", "bad"), "keep"; } ask("Caricare questo salvataggio?", "Prende il posto della partita in corso.", "Carica", () => { lsSet(KEY + ":backup", serialize()); loadGame(o); closeSheet(); resetView(); save(true); }); return "keep"; },
   totitle() { save(true); running = false; ui.modal = null; drawModal(); closeSheet(); showTitle(); }, cancel() { ui.modal = null; drawModal(); }, yes() { const f = ui.modal.f; ui.modal = null; drawModal(); f(); },
   // titolo
-  budget(d) { readName(); ui.start.budget = +d.v; drawTitle(); }, tsty(d) { readName(); ui.start[d.f] = d.k; demoStyle(); drawTitle(); }, newform() { ui.form = true; drawTitle(); }, resume() { try { loadGame(saved); begin(); } catch (e) { console.error(e); toast("Il salvataggio non si apre"); } },
+  budget(d) { readName(); ui.start.budget = +d.v; drawTitle(); }, tsty(d) { readName(); ui.start[d.f] = d.k; demoStyle(); drawTitle(); }, newform() { ui.form = true; drawTitle(); }, resume() { try { const old = !JSON.parse(saved).map; loadGame(saved); begin(); if (old) { lsSet(KEY + ":prima3d", saved); ui.modal = { k: "news" }; drawModal(); save(true); } } catch (e) { console.error(e); toast("Il salvataggio non si apre"); } },
   start() { readName(); const go = () => { if (saved) lsSet(KEY + ":backup", saved); const s = ui.start; newGame({ name: s.name, budget: s.budget, style: { wall: s.wall }, uni: { shirt: s.shirt, hatc: s.shirt } }); ui.cart = {}; begin(); ui.modal = { k: "intro" }; drawModal(); save(true); }; if (saved) ask("Iniziare da capo?", "La partita salvata viene sostituita.", "Nuova partita", go); else go(); }
 };
 function doFire(h) { const a = S.staff.find(k => k.id === ui.modal.id), f = fireCost(a); if (!need(h ? f.deal : f.tot)) return; fire(a, h); ui.modal = null; drawModal(); if (R.sel && R.sel.a === a) R.sel = null; ui.sub.staff = "squadra"; ui.tab = "staff"; toast(`${a.name} non lavora più qui`); }
 function bump(p) { for (const o of S.obj) if (o.slots && o.slots.some(k => k.p === p)) o.v = (o.v || 0) + 1; }
 function setOffer(p, d, n) { if (d) S.offers[p] = { d, until: S.day + n - 1 }; else delete S.offers[p]; bump(p); R.hourChk = Math.min(R.hourChk, 1); }
 function setUni(f, v) { if (ui.role === "all") S.uni.all[f] = v; else { const base = ui.role === "capo" ? { shirt: "#fbfbf7", apron: "", pants: "#26334a", hat: "", hatc: "#d7263d" } : {}; S.uni.roles[ui.role] = Object.assign(base, S.uni.roles[ui.role], { [f]: v }); } }
-function select(a) { R.sel = { k: "staff", a }; view.selObj = null; focusOn(a.x + .5, a.y); }
-let camTo = null; const focusOn = (x, y) => { camTo = { x: x * T, y: y * T + 60 / cam.z }; };
-function drawPlace() { const g = view.ghost, el = $("place"); el.hidden = !g; if (g) { const f = FURN[g.t]; el.innerHTML = `<p class="${g.err ? "err" : ""}">${g.err || `${f.n}: tocca un punto o trascina per spostarlo`}</p><div class="row"><button class="btn red" data-a="okplace" ${g.err ? "disabled" : ""}>${g.mv ? "Metti qui" : "Compra, " + eur(f.cost)}</button><button class="btn alt" data-a="noplace">Annulla</button></div>`; } }
+function select(a) { R.sel = { k: "staff", a }; view.selObj = null; focusOn(a.x + .5, a.y + .5); }
+function resetView() { view.ghost = view.wall = view.selObj = null; cam.yaw = .4; fitCam(true); }
+function endWalls() { const w = view.wall; view.wall = null; cam.to = { yaw: w.yaw }; drawPlace(); }
+function replan() { const w = view.wall; w.plan = w.a ? areaPlan(w.a[0], w.a[1], w.b[0], w.b[1], w.mode) : null; drawPlace(); }
+function drawPlace() {
+  const g = view.ghost, w = view.wall, el = $("place"); el.hidden = !g && !w;
+  if (g) { const f = FURN[g.t]; el.innerHTML = `<p class="${g.err ? "err" : ""}">${g.err || `${f.n}: tocca un punto o trascina per spostarlo`}</p><div class="row"><button class="btn red" data-a="okplace" ${g.err ? "disabled" : ""}>${g.mv ? "Metti qui" : "Compra, " + eur(f.cost)}</button>${canTurn(g.t) ? `<button class="btn" style="flex:0 0 auto" data-a="turnobj">Gira</button>` : ""}<button class="btn alt" style="flex:0 0 auto" data-a="noplace">Annulla</button></div>`; }
+  else if (w) {
+    const p = w.plan, del = w.mode === "del", rn = p && p.map !== S.map ? Math.round(p.n * .8) : 0, t = !p ? (del ? "Trascina un dito sulla parte da togliere." : "Trascina un dito per disegnare la parte nuova, partendo dal negozio.") + " Con due dita sposti, ingrandisci e ruoti." : p.err || (del ? `Togli ${p.n} m² di negozio` : `${[p.n && `+${p.n} m² di negozio`, p.wh && `+${p.wh * WH} m² di magazzino`].filter(Boolean).join(", ")}${rn ? `. Affitto circa +${eur(rn)} al giorno` : ""}`);
+    el.innerHTML = `<p class="${p && p.err ? "err" : ""}">${t}</p><div class="seg"><button data-a="wmode" data-k="add" class="${del ? "" : "on"}">Allarga</button><button data-a="wmode" data-k="del" class="${del ? "on" : ""}">Demolisci</button></div><div class="row" style="margin-top:9px"><button class="btn red" data-a="okwalls" ${p && !p.err ? "" : "disabled"}>${p && !p.err ? `${del ? "Demolisci" : "Costruisci"}, ${eur(p.cost)}` : del ? "Demolisci" : "Costruisci"}</button><button class="btn alt" style="flex:0 0 auto" data-a="endwalls">Fine</button></div>`;
+  }
+}
 
 document.addEventListener("click", e => {
   const b = e.target.closest("[data-a]"); if (!b) { if (e.target.id === "modal" && ui.modal && ["ask", "deal", "fire"].includes(ui.modal.k)) A.cancel(); return; } if (b.disabled) return;
@@ -296,46 +318,65 @@ document.addEventListener("input", e => {
 document.addEventListener("change", e => { if (e.target.dataset.col && running) drawSheet(); });
 
 // ---------- tocchi sul negozio ----------
-const ptr = new Map(); let drag = null, pinch = 0;
-const toWorld = (x, y) => [(x - VW / 2) / cam.z + cam.x, (y - VH / 2) / cam.z + cam.y];
+const ptr = new Map(); let drag = null, two = null;
+const pair = () => { const [a, b] = [...ptr.values()]; return { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, d: Math.max(20, Math.hypot(a[0] - b[0], a[1] - b[1])), t: Math.atan2(b[1] - a[1], b[0] - a[0]) }; };
+const cellAt = (sx, sy) => { const [x, z] = ground(sx, sy); return [Math.floor(x), z > WH + .5 && z < WH + 1 ? WH + 1 : Math.floor(z)]; };
+function footBox(g) { const c = solidCells(g), xs = c.map(k => k[0]), ys = c.map(k => k[1]); return rayBox(Math.min(...xs) - .3, 0, Math.min(...ys) - .3, Math.max(...xs) + 1.3, 1.6, Math.max(...ys) + 1.3) !== null; }
 function initInput() {
-  cv.addEventListener("pointerdown", e => { if (ac === null) try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (x) { ac = false; } if (ac && ac.state === "suspended") ac.resume(); ptr.set(e.pointerId, [e.clientX, e.clientY]); try { cv.setPointerCapture(e.pointerId); } catch (x) {} camTo = null; if (ptr.size === 1) { const [wx, wy] = toWorld(e.clientX, e.clientY), g = view.ghost; drag = { x: e.clientX, y: e.clientY, cx: cam.x, cy: cam.y, mv: false, g: g && wx > g.x * T - 14 && wx < (g.x + fw(g)) * T + 14 && wy > g.y * T - 40 && wy < (g.y + 2) * T ? [wx / T - g.x, wy / T - g.y] : null }; } else { drag = null; pinch = pdist(); } });
-  cv.addEventListener("pointermove", e => {
-    if (!ptr.has(e.pointerId)) return; ptr.set(e.pointerId, [e.clientX, e.clientY]);
-    if (ptr.size === 2) { const d = pdist(), [a, b] = [...ptr.values()], mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2; if (pinch) zoomAt(mx, my, d / pinch); pinch = d; return; }
-    if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (!drag.mv && Math.hypot(dx, dy) < 9) return; drag.mv = true; $("menu").hidden = true;
-    if (drag.g) { const [wx, wy] = toWorld(e.clientX, e.clientY); moveGhost(Math.round(wx / T - drag.g[0]), Math.round(wy / T - drag.g[1])); } else { cam.x = drag.cx - dx / cam.z; cam.y = drag.cy - dy / cam.z; clampCam(); }
+  cv.addEventListener("pointerdown", e => {
+    if (ac === null) try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch (x) { ac = false; } if (ac && ac.state === "suspended") ac.resume();
+    const X = e.clientX, Y = e.clientY; ptr.set(e.pointerId, [X, Y]); try { cv.setPointerCapture(e.pointerId); } catch (x) {} if (cam.to && running) cam.to = null; camApply();
+    if (ptr.size === 1) {
+      drag = { x: X, y: Y, g0: ground(X, Y), mv: false }; const g = view.ghost, w = view.wall;
+      if (g) { ray(X, Y); if (footBox(g)) drag.g = [drag.g0[0] - g.x, drag.g0[1] - g.y]; }
+      else if (w) { drag.w = { a: cellAt(X, Y), old: [w.a, w.b] }; if (w.a) { const xs = [Math.min(w.a[0], w.b[0]), Math.max(w.a[0], w.b[0])], ys = [Math.min(w.a[1], w.b[1]), Math.max(w.a[1], w.b[1])]; for (const i of [0, 1]) for (const j of [0, 1]) { const [px, py] = P2(xs[i] + i, .5, ys[j] + j); if (Math.hypot(px - X, py - Y) < 30) drag.w.a = [xs[1 - i], ys[1 - j]]; } } }
+    } else { if (drag && drag.w && drag.mv) { [view.wall.a, view.wall.b] = drag.w.old; replan(); } drag = null; two = ptr.size === 2 ? pair() : null; }
   });
-  const up = e => { if (!ptr.has(e.pointerId)) return; ptr.delete(e.pointerId); if (drag && !drag.mv && e.type === "pointerup" && running) tap(e.clientX, e.clientY); drag = null; pinch = 0; };
+  cv.addEventListener("pointermove", e => {
+    if (!ptr.has(e.pointerId) || !running) return; const X = e.clientX, Y = e.clientY; ptr.set(e.pointerId, [X, Y]);
+    if (two && ptr.size === 2) { const n = pair(), g0 = ground(two.x, two.y); let da = n.t - two.t; if (da > Math.PI) da -= 2 * Math.PI; if (da < -Math.PI) da += 2 * Math.PI; cam.yaw += da; cam.dist *= two.d / n.d; clampCam(); keep(g0, n.x, n.y); two = n; $("menu").hidden = true; return; }
+    if (!drag) return; if (!drag.mv && Math.hypot(X - drag.x, Y - drag.y) < 9) return; drag.mv = true; $("menu").hidden = true;
+    drag.at = [X, Y]; if (drag.w) wallTo(X, Y);
+    else if (drag.g) { const [x, z] = ground(X, Y); moveGhost(Math.round(x - drag.g[0]), Math.round(z - drag.g[1])); } else keep(drag.g0, X, Y);
+  });
+  const up = e => { if (!ptr.has(e.pointerId)) return; ptr.delete(e.pointerId); two = null; if (drag && !drag.mv && e.type === "pointerup" && running) tap(e.clientX, e.clientY); drag = null; };
   cv.addEventListener("pointerup", up); cv.addEventListener("pointercancel", up);
-  cv.addEventListener("wheel", e => { e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY / 500)); }, { passive: false });
+  cv.addEventListener("wheel", e => { e.preventDefault(); if (!running) return; const g = ground(e.clientX, e.clientY); if (e.shiftKey) cam.yaw += (e.deltaX + e.deltaY) / 400; else cam.dist *= Math.exp(e.deltaY / 600); clampCam(); keep(g, e.clientX, e.clientY); }, { passive: false });
 }
-const pdist = () => { const [a, b] = [...ptr.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
-function zoomAt(x, y, k) { const [wx, wy] = toWorld(x, y); cam.z *= k; clampCam(); cam.x = wx - (x - VW / 2) / cam.z; cam.y = wy - (y - VH / 2) / cam.z; clampCam(); }
-function moveGhost(x, y) { const g = view.ghost; if (g.x === x && g.y === y) return; g.x = x; g.y = y; g.err = placeError(g.t, x, y, g.mv); drawPlace(); }
-function hit(wx, wy) {
-  const inP = (p, oy = 0, m = 15) => Math.abs(wx - (p.x * T + 20 + (p.ox || 0) * T)) < m && wy > p.y * T + 30 - 50 && wy < p.y * T + 38;
-  const th = R.cust.find(c => c.st === "flee" && inP(c, 0, 30)); if (th) return { k: "thief", c: th };
-  const st = S.staff.filter(a => inP(a)).sort((a, b) => b.y - a.y)[0]; if (st) return { k: "staff", a: st };
-  if (!R.sel) { const c = R.cust.filter(c => inP(c, 0, 12)).sort((a, b) => b.y - a.y)[0]; if (c) return { k: "cust", c }; }
-  const d = S.dirt.find(d => Math.hypot(d.x * T + 20 - wx, d.y * T + 26 - wy) < 16); if (d) return { k: "dirt", d };
-  const o = S.obj.filter(o => isTill(o) ? wx > o.x * T + 34 && wx < o.x * T + 86 && wy > o.y * T - 48 && wy < (o.y + 2) * T : wx > o.x * T && wx < (o.x + fw(o)) * T && wy > o.y * T - SHELF_H && wy < (o.y + 1) * T).sort((a, b) => b.y - a.y)[0]; if (o) return { k: "obj", o };
-  if (wx > 0 && wx < 3 * T && wy > T * .8 && wy < 4 * T) return { k: "dock" };
-  if (wx > (W() - 2) * T && wx < W() * T && wy > 0 && wy < 4 * T) return { k: "break" };
-  const tx = Math.floor(wx / T), ty = Math.floor(wy / T); return { k: "tile", x: tx, y: ty };
+function wallTo(X, Y) { const w = view.wall, c = cellAt(X, Y); if (w && (!w.b || w.a !== drag.w.a || c[0] !== w.b[0] || c[1] !== w.b[1])) { w.a = drag.w.a; w.b = c; replan(); } }
+function edgePan(dt) { // col dito vicino al bordo la vista scorre da sola
+  if (!drag || !drag.mv || !drag.at || !(drag.w || drag.g)) return; const [X, Y] = drag.at, m = 34, dx = X < m ? -1 : X > VW - m ? 1 : 0, dy = Y < 70 + m ? -1 : Y > VH - 90 - m ? 1 : 0; if (!dx && !dy) return;
+  const v = cam.dist * .28 * dt, c = Math.cos(cam.yaw), s = Math.sin(cam.yaw); cam.x += (dx * c + dy * s) * v; cam.z += (dy * c - dx * s) * v; clampCam(); camApply(); if (drag.w) wallTo(X, Y); else { const [x, z] = ground(X, Y); moveGhost(Math.round(x - drag.g[0]), Math.round(z - drag.g[1])); }
+}
+function keep(g, x, y) { camApply(); const n = ground(x, y); cam.x += g[0] - n[0]; cam.z += g[1] - n[1]; clampCam(); camApply(); } // il punto toccato resta sotto il dito
+function moveGhost(x, y) { const g = view.ghost; if (g.x === x && g.y === y) return; g.x = x; g.y = y; g.c = null; g.err = placeError(g.t, x, y, g.mv, g.r); drawPlace(); }
+const OBJH = { ort: 1.3, sur: 1, iso: 1.3, cas: 1.2, aut: 1.4, pia: 1.1 };
+function hit(sx, sy) {
+  const near = (l, h, m) => { let b = null, bd = 1e9; for (const p of l) { const X = p.x + .5 + (p.ox || 0), Z = p.y + .5 + (p.oy || 0), [x0, y0] = P2(X, .1, Z), [x1, y1] = P2(X, h, Z), t = clamp((sy - y0) / ((y1 - y0) || 1), 0, 1), d = Math.hypot(sx - x0 - (x1 - x0) * t, sy - y0 - (y1 - y0) * t); if (d < Math.max(m, Math.abs(y1 - y0) * .28) && d < bd) { bd = d; b = p; } } return b; };
+  const th = near(R.cust.filter(c => c.st === "flee"), 1.4, 34); if (th) return { k: "thief", c: th };
+  const st = near(S.staff, 1.4, 19); if (st) return { k: "staff", a: st };
+  ray(sx, sy); let o = null, bd = 1e9; for (const k of S.obj) { const cs = solidCells(k), x0 = Math.min(...cs.map(c => c[0])), y0 = Math.min(...cs.map(c => c[1])), d = rayBox(x0, 0, y0, Math.max(...cs.map(c => c[0])) + 1, OBJH[k.t] || 1.95, Math.max(...cs.map(c => c[1])) + 1); if (d !== null && d < bd) { bd = d; o = k; } }
+  if (!R.sel) { const c = near(R.cust, 1.4, 13); if (c && (!o || Math.hypot(camera.position.x - c.x - .5, camera.position.y - .7, camera.position.z - c.y - .5) < bd + 1)) return { k: "cust", c }; }
+  const [gx, gz] = ground(sx, sy), d = S.dirt.find(d => Math.hypot(d.x + .5 - gx, d.y + .6 - gz) < .42); if (d && !(o && bd < _ro.distanceTo(new THREE.Vector3(gx, 0, gz)) - .3)) return { k: "dirt", d };
+  if (o) return { k: "obj", o };
+  ray(sx, sy); for (const l of LOTS()) if (canBuyLot(l)) { const [x, z] = signPos(l); if (rayBox(x - 1.1, 0, z - .8, x + 1.1, 2, z + .8) !== null) return { k: "lot", l }; }
+  if (gx > 0 && gx < 3 && gz > .8 && gz < 4.2) return { k: "dock" }; if (gx > S.ww - 2 && gx < S.ww && gz > 0 && gz < 4) return { k: "break" };
+  const [x, y] = cellAt(sx, sy), l = lotAt(x, y); if (l && !owned(l.id) && !inStore(x, y)) return { k: "lot", l }; return { k: "tile", x, y };
 }
 function tap(sx, sy) {
-  const [wx, wy] = toWorld(sx, sy); if (!$("menu").hidden) { $("menu").hidden = true; return; }
+  if (!$("menu").hidden) { $("menu").hidden = true; return; }
   if (ui.tab) { closeSheet(); drawHud(); return; }
-  if (view.ghost) return moveGhost(Math.floor(wx / T - (fw(view.ghost) - 1) / 2), Math.floor(wy / T));
-  const h = hit(wx, wy), sel = R.sel && R.sel.a;
+  if (view.wall) { const l = lotAt(...cellAt(sx, sy)); if (l && !owned(l.id)) A.buyland({ k: l.id }); return; }
+  if (view.ghost) { const g = view.ghost, [x, z] = ground(sx, sy), w = isTill(g) ? 3 : fw(g), v = rot(g) % 2; return moveGhost(Math.floor(x - (v ? 0 : (w - 1) / 2)), Math.floor(z - (v ? (w - 1) / 2 : isTill(g) ? .5 : 0))); }
+  const h = hit(sx, sy), sel = R.sel && R.sel.a;
   if (h.k === "thief") return A.stop({ id: h.c.id });
   if (h.k === "staff") { if (sel === h.a) R.sel = null; else R.sel = { k: "staff", a: h.a }; snd("ok"); return drawHud(); }
   if (sel) return orderMenu(sel, h, sx, sy);
-  if (h.k === "obj") { view.selObj = h.o.id; return openSheet(h.o.slots ? "scaffale" : "arredo", { o: h.o.id }); }
+  if (h.k === "obj") { const c = center(h.o); openSheet(h.o.slots ? "scaffale" : "arredo", { o: h.o.id }); view.selObj = h.o.id; if (innerWidth < 900) focusOn(c[0], c[1], .19); return; }
+  if (h.k === "lot") return canBuyLot(h.l) ? A.buyland({ k: h.l.id }) : toast(`${h.l.n}: prima compra un terreno confinante`);
   if (h.k === "dirt") { const a = bestFor(h.d); if (a) { order(a, { k: "clean", d: h.d.id }); toast(a.boss ? "Pulisci tu" : `${a.name} va a pulire`); } return; }
   if (h.k === "dock") return A.wh();
-  if (h.k === "cust") { const c = h.c, n = c.cart.reduce((s, k) => s + bq(k[1]), 0); toast(c.paid ? "Ha finito la spesa" : `Cliente ${c.sat > 74 ? "contento" : c.sat > 48 ? "tranquillo" : "scontento"}: ${n} pezzi nel cestino, ${c.list.length} da cercare`.replace("contento:", "di buon umore:").replace("scontento:", "di cattivo umore:").replace("tranquillo:", "sereno:")); }
+  if (h.k === "cust") { const c = h.c, n = c.cart.reduce((s, k) => s + bq(k[1]), 0); toast(c.paid ? "Ha finito la spesa" : `Cliente ${c.sat > 74 ? "di buon umore" : c.sat > 48 ? "sereno" : "di cattivo umore"}: ${n} pezzi nel cestino, ${c.list.length} da cercare`); }
 }
 function orderMenu(a, h, sx, sy) {
   const c = [], who = a.boss ? "Tu" : a.name.split(" ")[0]; let t = who + ":";
@@ -349,7 +390,7 @@ function orderMenu(a, h, sx, sy) {
   else if (h.k === "dock") add("Sistema la merce consegnata", () => { const w = wantUnload(); w ? order(a, w) : toast(poolUsed(false, "dock") + poolUsed(true, "dock") ? "Il magazzino è pieno" : "Non c'è niente da sistemare"); });
   else if (h.k === "break") add("Fai una pausa", () => order(a, { k: "rest" }));
   else if (h.k === "dirt") add("Pulisci qui", () => order(a, { k: "clean", d: h.d.id }));
-  if (h.k === "tile" || (h.k === "obj" && h.o.t === "pia")) { if (h.k === "tile" && freeAt(R.G, h.x, h.y) && h.y < YB()) add("Vai qui", () => order(a, { k: "goto", x: h.x, y: h.y })); if (h.k === "tile" && h.y > WH) add("Pattuglia il negozio", () => order(a, { k: "patrol" }, false)); if (S.dirt.length) add("Pulisci i pavimenti", () => S.dirt.slice(0, 5).forEach(d => order(a, { k: "clean", d: d.id })), null, String(S.dirt.length)); if (a.queue.length || a.task && a.task.m) add("Annulla gli ordini", () => { a.queue = []; setTask(a, null); }); }
+  if (h.k === "tile" || (h.k === "obj" && h.o.t === "pia")) { if (h.k === "tile" && freeAt(R.G, h.x, h.y) && (h.y < WH + 1 || inStore(h.x, h.y))) add("Vai qui", () => order(a, { k: "goto", x: h.x, y: h.y })); if (h.k === "tile" && inStore(h.x, h.y)) add("Pattuglia il negozio", () => order(a, { k: "patrol" }, false)); if (S.dirt.length) add("Pulisci i pavimenti", () => S.dirt.slice(0, 5).forEach(d => order(a, { k: "clean", d: d.id })), null, String(S.dirt.length)); if (a.queue.length || a.task && a.task.m) add("Annulla gli ordini", () => { a.queue = []; setTask(a, null); }); }
   if (!c.length) { R.sel = null; return drawHud(); }
   ui.cmds = c; const m = $("menu"); m.innerHTML = `<p>${esc(t)}</p>` + c.map((k, i) => `<button data-a="cmd" data-i="${i}">${k.p ? img(k.p) : ""}${k.n}${k.s ? `<small>${k.s}</small>` : ""}</button>`).join(""); m.hidden = false;
   const r = m.getBoundingClientRect(); m.style.left = clamp(sx - r.width / 2, 8, VW - r.width - 8) + "px"; m.style.top = clamp(sy - r.height - 14 < 62 ? sy + 14 : sy - r.height - 14, 62, Math.max(62, VH - r.height - 84)) + "px";
@@ -359,7 +400,7 @@ function orderMenu(a, h, sx, sy) {
 const readName = () => { const n = $("newname"); if (n) ui.start.name = n.value.trim() || "Il mio Super"; };
 function demoStyle() { S.style.wall = ui.start.wall; S.uni.all.shirt = S.uni.all.hatc = ui.start.shirt; }
 function showTitle() {
-  view.title = true; view.heat = false; view.ghost = null; ui.form = !saved; for (const i of ["hud", "side", "nav", "alerts", "who", "place", "chase", "menu"]) $(i).hidden = true;
+  view.title = true; view.heat = false; view.ghost = view.wall = view.selObj = null; ui.form = !saved; for (const i of ["hud", "side", "nav", "alerts", "who", "place", "chase", "menu"]) $(i).hidden = true;
   newGame({ name: ui.start.name }); demoStyle(); const add = r => { const a = mkStaff(r, 7); prepAgent(a, 1); S.staff.push(a); }; add("cassiere"); add("scaffalista"); add("scaffalista"); S.offers = { mele: { d: 20, until: 9 }, cola: { d: 30, until: 9 } };
   S.wh = {}; for (const p of carried(S)) S.wh[p] = [[400, 99]]; S.min = 560; S.open = true; R.spawn = 0; for (let i = 0; i < 700; i++) step(.05);
   fitCam(true); drawTitle();
@@ -368,25 +409,24 @@ function drawTitle() {
   if (running) return; const s = ui.start, el = $("title"); el.hidden = false; let c = null; if (saved) try { c = JSON.parse(saved); } catch (e) { saved = null; }
   el.innerHTML = `<div class="in"><h1>Il mio supermercato</h1>${c && !ui.form ? `<p style="font-weight:600">${esc(c.name)}: giorno ${+c.day}, ${eur(Math.round(+c.money))} in cassa.</p><button class="btn red wide" data-a="resume">Continua</button><button class="btn alt wide" style="margin-top:12px" data-a="newform">Nuova partita</button>` : `<p class="lab" style="margin-top:0">Come si chiama?</p><input type="text" id="newname" maxlength="22" value="${esc(s.name)}"><p class="lab">Capitale iniziale</p><div class="seg">${[[50000, "Difficile"], [100000, "Normale"], [150000, "Facile"]].map(([v, n]) => `<button data-a="budget" data-v="${v}" class="${s.budget === v ? "on" : ""}">${eur(v)}<small>${n}</small></button>`).join("")}</div><p class="lab">Colore dei muri</p>${sws("tsty", "wall", ["#f6c445", "#ef8a5a", "#e2606a", "#8f7ad0", "#5b9ad8", "#4fb3a8", "#f3ead6"], s.wall)}<p class="lab">Colore delle divise</p>${sws("tsty", "shirt", ["#d7263d", "#f2852a", "#4fa84a", "#1f5fae", "#7a4ac0", "#e86aa4", "#2b2f36"], s.shirt)}<button class="btn red wide" data-a="start">Apri il negozio</button>${c ? `<button class="btn alt wide" style="margin-top:12px" data-a="resume">Torna alla partita salvata</button>` : ""}`}</div>`;
 }
-function begin() { running = true; view.title = false; $("title").hidden = true; for (const i of ["hud", "side", "nav", "alerts"]) $(i).hidden = false; ui.speed = 1; closeSheet(); resize(); fitCam(true); drawHud(); }
+function begin() { running = true; view.title = false; cam.yaw = .4; $("title").hidden = true; for (const i of ["hud", "side", "nav", "alerts"]) $(i).hidden = false; ui.speed = 1; closeSheet(); resize(); resetView(); drawHud(); }
 
 // ---------- ciclo ----------
-function resize() { DPR = Math.min(2.5, window.devicePixelRatio || 1); VW = innerWidth; VH = innerHeight; cv.width = Math.round(VW * DPR); cv.height = Math.round(VH * DPR); if (S) { fitCam(!running); if (running) clampCam(); } }
 let lt = 0, hudT = 0, saveT = 0;
 function frame(now) {
   requestAnimationFrame(frame); const dt = Math.min(.1, (now - lt) / 1000 || 0); lt = now;
-  const stop = running && (ui.modal || (ui.tab && ui.pauseMenu)), sp = running ? (ui.slow ? Math.min(1, ui.speed) : ui.speed) : 1;
+  const stop = running && (ui.modal || view.wall || (ui.tab && ui.pauseMenu)), sp = running ? (ui.slow ? Math.min(1, ui.speed) : ui.speed) : 1;
   if (!stop) { let t = dt * sp; while (t > 0) { step(Math.min(.05, t)); t -= .05; if (running && ui.modal) break; } if (!running && S.min > 1100) S.min = 600; }
-  if (camTo) { cam.x += (camTo.x - cam.x) * Math.min(1, dt * 7); cam.y += (camTo.y - cam.y) * Math.min(1, dt * 7); if (Math.hypot(camTo.x - cam.x, camTo.y - cam.y) < 1) camTo = null; clampCam(); }
-  drawWorld(now);
+  edgePan(dt); drawWorld(now);
   if (running) { if ((hudT -= dt) <= 0) { hudT = .25; drawHud(); } if ((saveT += dt) > 12) { saveT = 0; save(); } }
 }
 function boot(d) {
-  cv = $("cv"); cx = cv.getContext("2d"); saved = lsGet(KEY); if (saved) try { const o = JSON.parse(saved); if (!o.obj || !o.staff) throw 0; } catch (e) { lsSet(KEY + ":rotto", saved); saved = null; }
+  try { initWorld(); } catch (e) { console.error(e); const t = $("title"); t.hidden = false; t.innerHTML = `<div class="in"><h1>Il mio supermercato</h1><p>Questo browser non riesce a mostrare il 3D. Aggiornalo o provane un altro: la tua partita resta salvata.</p></div>`; return; }
+  saved = lsGet(KEY); view.walls = WALLN[lsGet(KEY + ":muri")] ? lsGet(KEY + ":muri") : "auto"; if (saved) try { const o = JSON.parse(saved); if (!o.obj || !o.staff) throw 0; } catch (e) { lsSet(KEY + ":rotto", saved); saved = null; }
   ui.pauseMenu = lsGet(KEY + ":pausa") !== "0"; initInput(); resize();
   if (d && d.g) { try { loadGame(d.g); saved = d.g; begin(); } catch (e) { showTitle(); } } else showTitle();
   resize(); addEventListener("resize", resize); initCloud(); requestAnimationFrame(frame);
-  if (document.fonts && document.fonts.load) Promise.all([document.fonts.load(`20px "Lilita One"`), document.fonts.load(`700 12px Figtree`)]).then(() => { statKey = ""; for (const k in objCache) delete objCache[k]; }).catch(() => {});
+  if (document.fonts && document.fonts.load) Promise.all([document.fonts.load(`20px "Lilita One"`), document.fonts.load(`700 12px Figtree`)]).then(redrawSigns).catch(() => {});
   addEventListener("visibilitychange", () => { if (document.hidden) save(true); }); addEventListener("pagehide", () => save(true));
 }
 if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({ g: running ? serialize() : null }));
