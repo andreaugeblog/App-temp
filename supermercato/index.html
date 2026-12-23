@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Il mio supermercato</title>
+<meta name="claude:search" content="Gioco gestionale 2D in italiano per telefono: gestisci un supermercato che parte da un piccolo minimarket. Si ordina e si espone la merce, si fanno offerte, si assumono e licenziano cassieri e addetti, si danno ordini diretti in stile The Sims, si fermano i ladri e si personalizzano muri, pavimenti e divise. Grafica colorata vista dall'alto. Supermarket tycoon, simulatore di negozio.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#ffd92e">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;700;800&family=Lilita+One&display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv" aria-label="Il tuo supermercato"></canvas>
+
+<header id="hud" hidden>
+  <button id="money" data-a="sheet" data-t="conti" aria-label="Apri i conti"></button>
+  <div id="clock"><b id="hour"></b><span id="day"></span></div>
+  <button id="rep" data-a="sheet" data-t="obiettivi" aria-label="Reputazione e obiettivi"></button>
+  <div id="speed" role="group" aria-label="Velocità"></div>
+</header>
+<div id="side" hidden></div>
+<div id="alerts" hidden></div>
+<div id="toasts" aria-live="polite"></div>
+<div id="chase" hidden></div>
+<div id="who" hidden></div>
+<div id="place" hidden></div>
+<nav id="nav" hidden></nav>
+<div id="menu" hidden></div>
+<section id="sheet" hidden></section>
+<div id="modal" hidden></div>
+<section id="title" hidden></section>
+
+<script src="js/data.js"></script>
+<script src="js/sim.js"></script>
+<script src="js/draw.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>

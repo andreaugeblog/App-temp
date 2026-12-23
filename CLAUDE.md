@@ -20,3 +20,13 @@ made with Exportar).
   `registro-mensile-v1:backup`; bump `APP_VERSION` in the boot code when the data shape changes.
 - Before publishing, run the upgrade test against at least the previous published commit:
   `node tools/compat_test.js <previous-commit>` (playwright; must print `OK`).
+
+# Il mio supermercato (game)
+
+Separate from Registro Mensual: a 2D supermarket management game in `supermercato/`, texts in Italian,
+plain scripts with no build step. Also published as a claude.ai artifact from the same files.
+
+- `js/data.js` catalogue and balance, `js/sim.js` simulation (no DOM), `js/draw.js` canvas, `js/ui.js` panels, input, saves.
+- Test: `node supermercato/test/sim_test.js` must print `OK`.
+- Saves live in localStorage `supermercato:v1` (and in the artifact's private db). New versions must open old saves:
+  add missing fields in `migrate()`, never rename product ids or stored keys, and keep `test/salvataggio_v1.json` as it is.
