@@ -37,7 +37,7 @@ function snd(k) {
 function toast(t, k = "") { if (!running) return; const d = document.createElement("div"); d.className = k; d.textContent = t; $("toasts").append(d); while ($("toasts").children.length > 2) $("toasts").firstChild.remove(); setTimeout(() => d.remove(), 3400); }
 HOOK.toast = toast; HOOK.sound = snd;
 HOOK.thief = () => { if (running) { ui.slow = true; toast("C'è un ladro che scappa!", "bad"); } };
-HOOK.dayEnd = (rec, notes, top) => { if (!running) return; save(true); ui.modal = { k: "day", rec, notes, top }; closeSheet(); drawModal(); };
+HOOK.dayEnd = (rec, notes, top) => { if (!running) return; save(true); ui.modal = { k: "day", rec, notes, top }; closeSheet(); $("toasts").innerHTML = ""; drawModal(); };
 
 // ---------- salvataggio: telefono + account Claude quando c'è ----------
 function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
@@ -54,7 +54,7 @@ async function initCloud() {
     const [db, user] = await Promise.all([window.claude.use("db"), window.claude.use("user")]); if (!db || !user) return;
     const id = await user.id(); if (!id) return; const doc = db.doc("data/users/" + id + "/supermercato"), snap = await doc.get();
     const d = snap.exists ? snap.data() : null, here = saved ? JSON.parse(saved).savedAt || 0 : 0;
-    if (d && d.json && !running && JSON.parse(d.json).savedAt > here) { saved = d.json; drawTitle(); }
+    if (d && d.json && !running && JSON.parse(d.json).savedAt > here) { saved = d.json; ui.form = false; drawTitle(); }
     if (snap.metadata && snap.metadata.fromCache && !snap.exists) return; // non sappiamo cosa c'è: non sovrascrivere
     cloud = doc;
   } catch (e) { /* si gioca lo stesso, con il salvataggio sul telefono */ }
@@ -68,7 +68,7 @@ function drawHud() {
   $("money").className = S.money < 0 ? "neg" : ""; setT($("money"), eur(Math.round(S.money)));
   setT($("hour"), hhmm(S.min)); setT($("day"), `${WD[(S.day - 1) % 7]}, g. ${S.day}`); setT($("rep"), I.star + Math.round(S.rep));
   setT($("speed"), [0, 1, 2, 4].map(v => `<button data-a="speed" data-v="${v}" class="${ui.speed === v ? "on" : ""}" aria-label="${v ? "Velocità " + v : "Pausa"}">${v ? v + "×" : I.pause}</button>`).join(""));
-  const a = alerts().slice(0, 3); document.body.classList.toggle("open", !!ui.tab || !!R.sel || !!view.ghost); setT($("alerts"), ui.tab || view.ghost ? "" : a.map(k => `<button class="${k.k}" data-a="go" data-t="${k.go}"><i></i>${k.t}</button>`).join(""));
+  const a = alerts().slice(0, 3); document.body.classList.toggle("open", !!ui.tab || !!R.sel || !!view.ghost || !!ui.modal); setT($("alerts"), ui.tab || view.ghost ? "" : a.map(k => `<button class="${k.k}" data-a="go" data-t="${k.go}"><i></i>${k.t}</button>`).join(""));
   setT($("side"), ui.tab || view.ghost || R.sel ? "" : `<button data-a="open" class="${S.open ? "" : "on"}" aria-label="${S.open ? "Chiudi il negozio" : "Apri il negozio"}" title="${S.open ? "Chiudi" : "Apri"}"><span style="font:14px/1 var(--disp)">${S.open ? "Chiudi" : "Apri"}</span></button><button data-a="heat" class="${view.heat ? "on" : ""}" aria-label="Dove si vende di più">${I.flame}</button><button data-a="center" aria-label="Inquadra tutto">${I.center}</button><button data-a="sheet" data-t="opzioni" aria-label="Opzioni">${I.gear}</button>`);
   const inc = S.orders.length;
   setT($("nav"), [["ordini", "Ordini", I.truck, inc], ["merce", "Merce", I.tag, 0], ["staff", "Personale", I.team, 0], ["conti", "Conti", I.euro, 0], ["costruisci", "Negozio", I.build, 0]].map(([t, n, i, b]) => `<button data-a="sheet" data-t="${t}" class="${ui.tab === t ? "on" : ""}">${b ? `<b>${b}</b>` : ""}${i}${n}</button>`).join(""));
